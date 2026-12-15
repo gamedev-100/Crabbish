@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crabbish</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d2b52; overflow: hidden; }
+  body { display: grid; place-items: center; }
+  #stage { position: relative; width: min(100vw, 177.78vh); aspect-ratio: 16 / 9; }
+  canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  /* Invisible real button sitting over the drawn one (keyboard + touch friendly) */
+  #play {
+    position: absolute; left: 36.25%; top: 66.11%; width: 27.5%; height: 15.56%;
+    background: transparent; border: 0; padding: 0; cursor: pointer;
+  }
+  #play:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" width="320" height="180"></canvas>
+  <button id="play" aria-label="Play"></button>
+</div>
+
+<script>
+const W = 320, H = 180, INK = '#23152e';
+const screen = document.getElementById('game').getContext('2d');
+
+// ---------- pixel helpers ----------
+function layer(w = W, h = H) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return c.getContext('2d');
+}
+function rect(g, x, y, w, h, col) {
+  g.fillStyle = col;
+  g.fillRect(Math.round(x), Math.round(y), w, h);
+}
+function oval(g, cx, cy, rx, ry, col) {          // hard-edged, no anti-aliasing
+  for (let y = -ry; y <= ry; y++) {
+    const half = Math.round(rx * Math.sqrt(1 - (y * y) / ((ry + .5) * (ry + .5))));
+    rect(g, cx - half, cy + y, half * 2, 1, col);
+  }
+}
+// Draw src onto dest with a dark cartoon outline around it
+const silhouette = layer();
+function outlined(dest, src, x = 0, y = 0) {
+  const s = silhouette;
+  s.globalCompositeOperation = 'source-over';
+  s.clearRect(0, 0, W, H);
+  s.drawImage(src.canvas, 0, 0);
+  s.globalCompositeOperation = 'source-in';
+  rect(s, 0, 0, W, H, INK);
+  for (let dx = -1; dx <= 1; dx++)
+    for (let dy = -1; dy <= 1; dy++) dest.drawImage(s.canvas, x + dx, y + dy);
+  dest.drawImage(src.canvas, x, y);
+}
+
+// ---------- title lettering ----------
+const FONT = {
+  C: ['01111','11111','11000','11000','11000','11111','01111'],
+  R: ['11110','11011','11011','11110','11100','11010','11011'],
+  A: ['01110','11011','11011','11111','11111','11011','11011'],
+  B: ['11110','11011','11011','11110','11011','11011','11110'],
+  I: ['11111','11111','00100','00100','00100','11111','11111'],
+  S: ['01111','11111','11000','11110','00011','11111','11110'],
+  H: ['11011','11011','11011','11111','11011','11011','11011'],
+  P: ['11110','11011','11011','11110','11000','11000','11000'],
+  L: ['11000','11000','11000','11000','11000','11111','11111'],
+  Y: ['11011','11011','11111','01110','00100','00100','00100']
+};
+function text(g, word, x, y, size, gap, colorFor) {
+  [...word].forEach((ch, i) => FONT[ch].forEach((row, r) => [...row].forEach((bit, c) => {
+    if (bit === '1')
+      rect(g, x + i * (5 * size + gap) + c * size, y + r * size + (i % 2 && size > 3 ? 2 : 0), size, size, colorFor(r));
+  })));
+}
+const title = layer();
+(function buildTitle() {
+  const face = layer();
+  text(face, 'CRABBISH', 26, 14, 6, 4, () => '#a8283c');                       // 3D depth
+  text(face, 'CRABBISH', 26, 10, 6, 4, r => r < 2 ? '#ffe27a' : r < 5 ? '#ffa23a' : '#f7643b');
+  text(face, 'CRABBISH', 27, 11, 6, 4, r => r === 0 ? '#fff6c2' : 'rgba(0,0,0,0)'); // shine
+  const thick = layer();
+  outlined(thick, face);
+  outlined(title, thick);
+})();
+
+// ---------- crab ----------
+function makeCrab(wave, blink) {
+  const a = layer(), out = layer();
+  [-1, 1].forEach(s => {
+    for (let i = 0; i < 3; i++) {                                   // legs
+      rect(a, 30 + s * (13 + i * 3) - 1, 24 + i, 4, 2, '#d93a3a');
+      rect(a, 30 + s * (15 + i * 3) - 1, 26 + i, 2, 4, '#d93a3a');
+    }
+    const lift = (s === 1 && wave) ? -4 : 0;                        // claws
+    rect(a, 30 + s * 17 - 2, 17 + lift, 4, 7 - lift, '#d93a3a');
+    oval(a, 30 + s * 19, 13 + lift, 6, 5, '#ff5a47');
+    a.clearRect(30 + s * 19 - 1, 7 + lift, 2, 6);
+    rect(a, 30 + s * 19 - 4, 10 + lift, 2, 2, '#ff9a7a');
+    rect(a, 30 + s * 6 - 1, 9, 3, 8, '#ff5a47');                    // eye stalks
+  });
+  oval(a, 30, 22, 15, 9, '#ff5a47');
+  oval(a, 30, 27, 11, 3, '#d93a3a');
+  rect(a, 21, 16, 7, 2, '#ff9a7a');
+  [-6, 6].forEach(dx => {
+    oval(a, 30 + dx, 9, 4, 4, '#ffffff');
+    if (blink) { oval(a, 30 + dx, 9, 4, 4, '#ff5a47'); rect(a, 27 + dx, 9, 6, 1, INK); }
+    else { rect(a, 29 + dx, 8, 3, 4, INK); rect(a, 29 + dx, 8, 1, 1, '#fff'); }
+  });
+  rect(a, 26, 21, 1, 1, INK); rect(a, 27, 22, 6, 1, INK); rect(a, 33, 21, 1, 1, INK); // smile
+  rect(a, 20, 21, 3, 2, '#ff8fa0'); rect(a, 37, 21, 3, 2, '#ff8fa0');                 // cheeks
+  outlined(out, a);
+  return out.canvas;
+}
+const crabs = [makeCrab(false, false), makeCrab(true, false), makeCrab(false, true)];
+
+// ---------- scenery ----------
+// Everything scrolls left and wraps around off-screen
+const wrap = x => ((x % 400) + 400) % 400 - 40;
+
+const fish = [
+  { x: 30,  y: 22,  speed: 26, col: '#ffd23f', dir: -1 },
+  { x: 250, y: 100, speed: 18, col: '#ff7ac8', dir: -1 },
+  { x: 140, y: 143, speed: 12, col: '#7be06b', dir:  1 },
+  { x: 340, y: 72,  speed: 34, col: '#b18cff', dir: -1 }
+];
+const weeds = Array.from({ length: 16 }, (_, i) => ({
+  x: i * 25 + (i * 37) % 13, h: 18 + (i * 29) % 34, col: i % 3 ? '#2fae62' : '#7cc943'
+}));
+
+const work = layer();
+function drawFish(f, t) {
+  const move = f.dir < 0 ? -f.speed : f.speed - 12;
+  const x = wrap(f.x + move * t), y = f.y + Math.round(Math.sin(t * 2 + f.x) * 3);
+  const d = f.dir, tail = Math.sin(t * 9 + f.x) > 0 ? 1 : 0;
+  for (let i = 0; i < 6; i++)                                        // tail
+    rect(work, x - d * (9 + i), y - i - tail, 1, i * 2 + 1 + tail * 2, f.col);
+  oval(work, x, y, 10, 6, f.col);
+  oval(work, x + d, y + 3, 6, 2, '#fff1c9');
+  oval(work, x + d * 5, y - 2, 2, 2, '#fff');
+  rect(work, x + d * 5 + (d > 0 ? 0 : -1), y - 2, 2, 2, INK);
+}
+function drawWeed(w, t) {
+  const x = wrap(w.x - 20 * t);
+  for (let i = 0; i < w.h; i += 3) {
+    const sway = Math.sin(t * 2 + w.x + i * .12) * (i / w.h) * 6;
+    rect(work, x + sway, 168 - i, 5, 4, w.col);
+    if (i % 9 === 3) rect(work, x + sway + (i % 2 ? 5 : -4), 166 - i, 4, 3, w.col);
+  }
+}
+
+function background(t) {
+  ['#5fd4e8','#46bfe0','#36a7d6','#2b8cc6','#2473b0','#1f5d97','#1b4a80']
+    .forEach((c, i) => rect(screen, 0, i * 26, W, 26, c));
+  for (let i = 0; i < 5; i++)                                        // light rays
+    for (let y = 0; y < 130; y += 2)
+      rect(screen, wrap(i * 85 - 4 * t) - y * .4, y, 14, 2, 'rgba(255,255,255,.07)');
+  for (let i = 0; i < 8; i++) {                                      // far rocks
+    const x = wrap(i * 50 - 7 * t);
+    oval(screen, x, 166, 34, 20 + (i * 17) % 26, '#1d5688');
+  }
+  for (let i = 0; i < 18; i++) {                                     // bubbles
+    const x = wrap(i * 73 - 10 * t) + Math.round(Math.sin(t * 3 + i) * 2);
+    const y = 185 - ((t * (12 + i % 5 * 4) + i * 41) % 195), s = 2 + i % 3;
+    rect(screen, x, y, s + 1, s + 1, 'rgba(200,245,255,.55)');
+    rect(screen, x, y, 1, 1, '#fff');
+  }
+}
+function sand(t) {
+  work.clearRect(0, 0, W, H);
+  rect(work, -2, 164, W + 4, 20, '#f2c96d');
+  for (let i = 0; i < 17; i++) oval(work, wrap(i * 25 - 20 * t), 165, 14, 3 + i % 3, '#f2c96d');
+  outlined(screen, work);
+  for (let i = 0; i < 40; i++)
+    rect(screen, wrap(i * 10 - 20 * t), 170 + (i * 7) % 9, 3, 2, i % 2 ? '#d99a4e' : '#ffe6a3');
+}
+
+// ---------- play button ----------
+let hover = false, down = false;
+const button = document.getElementById('play');
+button.onpointerenter = button.onfocus = () => hover = true;
+button.onpointerleave = button.onblur = () => hover = down = false;
+button.onpointerdown = () => down = true;
+button.onpointerup = button.onpointercancel = () => down = false;
+button.onclick = () => { /* start the game here later */ };
+
+function drawButton() {
+  work.clearRect(0, 0, W, H);
+  const y = 121 + (down ? 3 : 0);
+  if (!down) rect(work, 118, y + 4, 84, 22, '#1f7a3a');
+  rect(work, 118, y, 84, 22, hover ? '#7df06a' : '#52d453');
+  rect(work, 120, y + 2, 80, 3, '#c5ff9e');
+  [[118, y], [200, y], [118, down ? y + 20 : y + 24], [200, down ? y + 20 : y + 24]]
+    .forEach(([x, cy]) => work.clearRect(x, cy, 2, 2));             // rounded corners
+  text(work, 'PLAY', 134, y + 6, 2, 3, () => INK);
+  text(work, 'PLAY', 134, y + 5, 2, 3, () => '#ffffff');
+  outlined(screen, work);
+}
+
+// ---------- main loop ----------
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame(ms) {
+  const t = calm ? 0 : ms / 1000;
+  background(t);
+
+  work.clearRect(0, 0, W, H);
+  weeds.forEach(w => drawWeed(w, t));
+  outlined(screen, work);
+  sand(t);
+
+  work.clearRect(0, 0, W, H);
+  fish.forEach(f => drawFish(f, t));
+  outlined(screen, work);
+
+  const bob = Math.round(Math.sin(t * 2) * 2);
+  screen.drawImage(title.canvas, 0, 46 + bob);
+  const crab = t % 4 > 3.85 ? 2 : (t % 3 < 1.2 && Math.floor(t * 6) % 2 ? 1 : 0);
+  screen.drawImage(crabs[crab], 130, 26 + bob);   // standing on top of the title
+
+  drawButton();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
