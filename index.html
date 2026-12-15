@@ -194,8 +194,11 @@ function drawWeed(w, t) {
 }
 
 function background(t) {
-  ['#5fd4e8','#46bfe0','#36a7d6','#2b8cc6','#2473b0','#1f5d97','#1b4a80']
-    .forEach((c, i) => rect(screen, 0, i * 26, W, 26, c));
+  const water = screen.createLinearGradient(0, 0, 0, H);
+  ['#5fd4e8','#46bfe0','#36a7d6','#2b8cc6','#2473b0','#1f5d97','#1b4a80']  // one per future level
+    .forEach((c, i, all) => water.addColorStop(i / (all.length - 1), c));
+  screen.fillStyle = water;
+  screen.fillRect(0, 0, W, H);
   for (let i = 0; i < 5; i++)                                        // light rays
     for (let y = 0; y < 130; y += 2)
       rect(screen, wrap(i * 85 - 4 * t) - y * .4, y, 14, 2, 'rgba(255,255,255,.07)');
