@@ -198,7 +198,7 @@ function drawFish(f, t) {
   screen.drawImage(f.frames[Math.sin(t * 9 + f.x) > 0 ? 1 : 0], snap(x - 20), snap(y - 12));
 }
 function drawWeed(w, t) {
-  const n = Math.floor((t * 2 + w.x) / (Math.PI * 2) * 32) % 32;
+  const n = ((Math.floor((t * 2 + w.x) / (Math.PI * 2) * 32) % 32) + 32) % 32;
   screen.drawImage(w.frames[n], snap(wrap(w.x - 20 * t) - 13), 110);
 }
 
@@ -300,8 +300,8 @@ function poly(g, pts, col) {
 // ---------- cutscene: characters (all siblings share one colour) ----------
 const KS = [.5, .62, .74, .86, .98, 1.1];           // Crabbish is smallest, eldest brother biggest
 const crabCache = {};
-function crabSprite(i, pose, k) {
-  const key = i + pose + k;
+function crabSprite(i, pose, k, mouth) {
+  const key = i + pose + k + '/' + mouth;
   if (crabCache[key]) return crabCache[key];
   const R = v => Math.max(1, Math.round(v * k)), main = '#ff5a47', dark = '#d93a3a', light = '#ff9a7a';
   const w = R(60) + 8, h = R(46) + 8, ax = w >> 1, ay = h - 4;
@@ -327,12 +327,16 @@ function crabSprite(i, pose, k) {
       else rect(g, ex - 1 + look * Math.round(R(1.5)), ey, Math.max(2, R(3)), Math.max(2, R(3)), INK);
       rect(g, ax + s * R(10) - 1, by + R(1), R(3), Math.max(1, R(2)), '#ff8fa0');
     });
-    if (shock) oval(g, ax, by + R(3), R(3), R(3), INK); else rect(g, ax - R(4), by + R(2), R(8), 1, INK);
+    const mo = mouth === undefined ? (shock ? 2 : 0) : mouth;                  // 0 closed, 1 half open, 2 wide open
+    if (mo === 2) oval(g, ax, by + R(3), R(3), R(3), INK);
+    else if (mo === 1) oval(g, ax, by + R(2), R(3), Math.max(1, R(1)), INK);
+    else rect(g, ax - R(4), by + R(2), R(8), 1, INK);
   });
   return crabCache[key] = { c, ax, ay };
 }
-function drawCrab(i, pose, x, y, k = KS[i]) {
-  const s = crabSprite(i, pose, k);
+const talk = lt => [2, 1, 2, 0][Math.floor(lt * 9) % 4];   // mouth flaps while a crab speaks
+function drawCrab(i, pose, x, y, k = KS[i], mouth) {
+  const s = crabSprite(i, pose, k, mouth);
   screen.drawImage(s.c, snap(x - s.ax), snap(y - s.ay));
 }
 function sleepZ(x, y, i) {                           // drawn into `work`, outlined later
@@ -395,13 +399,104 @@ const bedsImg = (function () {                       // beds are little sand dun
 })();
 
 // ---------- cutscene: the reef, whale and tracks ----------
-function coral(g, x, y, h, c) {
-  rect(g, x - 3, y - h, 6, h, c); oval(g, x, y - h, 4, 4, c);
-  [-1, 1].forEach(s => { rect(g, Math.min(x, x + s * 8), y - h * .45, 8, 4, c); rect(g, x + s * 8 - 2, y - h * .8, 5, h * .4, c); oval(g, x + s * 8, y - h * .8, 3, 3, c); });
+// ---------- cutscene reef: rocks, corals and kelp grow together as one reef ----------
+const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mixc = (a, b, t) => '#' + hexRGB(a).map((v, i) => Math.round(v + (hexRGB(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+const pal = m => ({ m, l: mixc(m, '#ffffff', .42), d: mixc(m, '#3a1d5c', .32) });   // base, lit side, shaded side
+function stroke(g, x0, y0, x1, y1, t0, t1, col) {                    // thick pixel line that tapers from t0 to t1
+  const n = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))) + 1;
+  for (let i = 0; i <= n; i++) { const u = i / n, t = Math.max(1, Math.round(t0 + (t1 - t0) * u)); rect(g, x0 + (x1 - x0) * u - t / 2, y0 + (y1 - y0) * u - t / 2, t, t, col); }
 }
-const reef = sprite(W, H, g => [[20,'#ff7f95',44],[58,'#ff9a3c',30],[96,'#b18cff',38],[170,'#ff7f95',26],[215,'#ff9a3c',48],[262,'#b18cff',32],[300,'#ff7f95',40]]
-  .forEach(([x, c, h]) => coral(g, x, 170, h, c)));
-const reefFar = sprite(W, H, g => { for (let x = 6; x < W; x += 24) coral(g, x + (x * 7) % 11, 158, 12 + (x * 5) % 12, ['#6aa9d8','#7a8fd8','#5ab8b0','#8a9fe0'][(x / 24 | 0) % 4]); });
+function twig(g, x, y, len, ang, t, d, p, seed) {                    // staghorn coral: forks again and again
+  const x1 = x + Math.sin(ang) * len, y1 = y - Math.cos(ang) * len, v = Math.sin(seed * 12.9 + d * 3.1);
+  stroke(g, x, y, x1, y1, t, Math.max(2, t - 1), p.m);
+  stroke(g, x - 1, y, x1 - 1, y1, 1, 1, p.l);
+  if (d === 0) { oval(g, Math.round(x1), Math.round(y1), 2, 2, p.m); rect(g, Math.round(x1) - 1, Math.round(y1) - 1, 1, 1, p.l); return; }
+  twig(g, x1, y1, len * .76, ang - .55 - v * .15, t - 1, d - 1, p, seed + 1);
+  twig(g, x1, y1, len * .72, ang + .5 + v * .15, t - 1, d - 1, p, seed + 2);
+  if (d === 3) twig(g, x1, y1, len * .62, ang + v * .2, t - 1, d - 1, p, seed + 3);
+}
+const SHAPES = {                                                      // each is drawn standing on (ax, ay)
+  branch(g, ax, ay, h, p) { twig(g, ax, ay, h * .34, 0, 5, 3, p, h); },
+  dome(g, ax, ay, r, p) {                                             // brain coral
+    const rx = Math.round(r * 1.4);
+    oval(g, ax, ay, rx, r, p.m);
+    for (let k = 1; k <= 3; k++) for (let i = -rx + 2; i <= rx - 2; i++)
+      rect(g, ax + i, ay - Math.sqrt(Math.max(0, 1 - (i / rx) ** 2)) * r * (1 - k * .2) + 1 + Math.sin(i * .8 + k * 2) * 1.2, 1, 1, p.d);
+    rect(g, ax - Math.round(r * .8), ay - Math.round(r * .8), 3, 2, p.l); rect(g, ax - Math.round(r * .5), ay - Math.round(r * .95), 4, 1, p.l);
+  },
+  tube(g, ax, ay, h, p) {
+    [[-9, .55], [-4, .9], [2, 1], [8, .7]].forEach(([dx, k]) => {
+      const th = Math.round(h * k), x = ax + dx;
+      rect(g, x - 2, ay - th, 5, th, p.m); rect(g, x - 2, ay - th, 1, th, p.l); rect(g, x + 2, ay - th, 1, th, p.d);
+      oval(g, x, ay - th, 3, 2, p.l); oval(g, x, ay - th, 2, 1, '#4a1633');
+    });
+  },
+  fan(g, ax, ay, h, p) {                                              // sea fan
+    const cy = Math.round(ay - h * .6), rx = Math.round(h * .56), ry = Math.round(h * .42);
+    rect(g, ax - 2, cy, 4, ay - cy, p.d);
+    oval(g, ax, cy, rx, ry, p.m);
+    [-62, -38, -14, 14, 38, 62].forEach(a => { const r = a * Math.PI / 180; stroke(g, ax, cy + ry * .5, ax + Math.sin(r) * rx * .92, cy - Math.cos(r) * ry * .92, 1, 1, p.d); });
+    for (let i = -rx + 3; i < rx - 2; i += 3) rect(g, ax + i, cy - Math.round(Math.sqrt(1 - (i / rx) ** 2) * ry) + 1, 2, 1, p.l);
+  },
+  rock(g, ax, ay, r, p) {
+    oval(g, ax, ay, r, Math.round(r * .6), p.m);
+    oval(g, ax - 2, ay - Math.round(r * .22), Math.round(r * .6), Math.round(r * .32), p.l);
+    [[-4, 2], [3, 3], [6, -1]].forEach(([dx, dy]) => rect(g, ax + dx, ay + dy - Math.round(r * .2), 2, 1, p.d));
+  }
+};
+function stamp(dest, x, y, kind, col, size, edge = INK) {            // one outlined piece of reef, painted straight into the reef picture
+  const a = layer(96, 96), o = layer(96, 96);
+  SHAPES[kind](a, 48, 90, size, pal(col));
+  outlined(o, a, 0, 0, edge);
+  dest.drawImage(o.canvas, Math.round(x - 48), Math.round(y - 90));
+}
+const reefFar = (function () {                                        // hazy blue reef in the distance
+  const g = layer(), cols = ['#6aa9d8', '#7a8fd8', '#5ab8b0', '#8a9fe0'], kinds = ['branch', 'dome', 'fan', 'tube', 'branch', 'fan'];
+  [8, 40, 72, 104, 138, 170, 202, 236, 268, 302].forEach((x, i) => stamp(g, x + (i * 7) % 9, 163, kinds[i % 6], cols[i % 4], [26, 10, 22, 18, 30, 20][i % 6], '#2f6fb0'));
+  return g.canvas;
+})();
+const KELP_AT = [[8, 50], [46, 42], [94, 58], [138, 44], [182, 54], [229, 46], [275, 58], [313, 42]];
+const CLUMPS = [
+  [22,  ['fan', '#ff9a3c', 40],     ['tube', '#ff7f95', 26]],
+  [70,  ['branch', '#b18cff', 52],  ['dome', '#5ad0c0', 18]],
+  [116, ['tube', '#ffb347', 34],    ['branch', '#ff7f95', 34]],
+  [160, ['fan', '#c07cff', 42],     ['dome', '#ff9a3c', 17]],
+  [206, ['branch', '#ff7f95', 54],  ['tube', '#5ad0c0', 26]],
+  [252, ['dome', '#b18cff', 20],    ['fan', '#ff9a3c', 34]],
+  [298, ['branch', '#ffb347', 46],  ['dome', '#ff7f95', 18]]
+];
+const reefBack = layer(), reefFront = layer();                         // kelp is drawn between these two, so it weaves through the corals
+KELP_AT.forEach(([x]) => stamp(reefBack, x, 169, 'rock', '#7a92c0', 11));
+CLUMPS.forEach(([x]) => stamp(reefBack, x, 169, 'rock', '#6f88b8', 15));
+CLUMPS.forEach(([x, back]) => stamp(reefBack, x, 167, ...back));
+CLUMPS.forEach(([x, , front], i) => stamp(reefFront, x + (i % 2 ? -11 : 11), 171, ...front));
+
+const KELP_N = 24, KP = [['#2f9e6a', '#86e8aa', '#1d6f50'], ['#3aa564', '#a0f0b0', '#23794f'], ['#5bb04f', '#b9f59a', '#2f7f3a']];
+const kelp = KELP_AT.map(([x, h], i) => ({ x, h, ph: i * 1.9, pal: KP[i % 3], frames: [] }));
+kelp.forEach(k => { for (let n = 0; n < KELP_N; n++) k.frames.push(sprite(48, 84, g => {
+  const [col, hi, dk] = k.pal, bx = 24, by = 80, ph = n / KELP_N * Math.PI * 2;
+  for (let i = 0; i < k.h; i++) {
+    const sway = Math.sin(ph + i * .09) * Math.pow(i / k.h, 1.2) * 7, w = i < k.h * .35 ? 4 : 3, x0 = bx + sway - (w >> 1);
+    rect(g, x0, by - i, w, 1, col); rect(g, x0, by - i, 1, 1, hi); rect(g, x0 + w - 1, by - i, 1, 1, dk);
+    if (i >= 7 && i < k.h - 10 && i % 9 === 7) {                      // long leaf blades curl up and out, alternating sides
+      const side = (i / 9 | 0) % 2 ? -1 : 1, len = 11 - (i / k.h * 4 | 0);
+      for (let j = 0; j < len; j++) {
+        const lx = bx + sway + side * (2 + j * 1.1) - (side < 0 ? 2 : 0), ly = by - i - Math.round(j * .7 + j * j * .09);
+        const tw = j < 2 ? 2 : j < len - 4 ? 3 : j < len - 1 ? 2 : 1;
+        rect(g, lx, ly, 2, tw, col); rect(g, lx, ly, 2, 1, hi); if (tw > 1) rect(g, lx, ly + tw - 1, 2, 1, dk);
+      }
+    }
+  }
+})); });
+function drawReef(t) {
+  screen.drawImage(reefBack.canvas, 0, 0);
+  kelp.forEach(k => {
+    const u = (((t * 2 + k.ph) / (Math.PI * 2)) % 1 + 1) % 1;
+    screen.drawImage(k.frames[Math.floor(u * KELP_N)], snap(k.x - 24), 89);
+  });
+  screen.drawImage(reefFront.canvas, 0, 0);
+}
 const pearlImg = sprite(12, 12, g => { oval(g, 6, 6, 4, 4, '#fdeaf5'); rect(g, 4, 4, 2, 2, '#fff'); });
 const tracks = sprite(400, H, g => {                 // two tail-shaped prints in the sand
   [140, 244].forEach(x0 => { for (let i = 0; i < 36; i++) {
@@ -410,24 +505,68 @@ const tracks = sprite(400, H, g => {                 // two tail-shaped prints i
     if (i > 27) { const n = Math.round((i - 27) * .8); g.clearRect(cx, 172 - n, 1, n * 2); }
   } });
 });
-const whale = sprite(300, 140, g => {
-  const B = '#5f86d6';
-  for (let i = 0; i < 30; i++) {                     // forked tail, like the title-screen fish
-    const cy = Math.round(64 - i * .7), hh = Math.round(3 + i * .45), x = 62 - i;
-    rect(g, x, cy - hh, 1, hh * 2, B);
-    if (i > 20) { const n = Math.round((i - 20) * .95); g.clearRect(x, cy - n, 1, n * 2); }
-  }
+// Whale: faces right. The lower jaw is made of the same pixels as the rest of the whale,
+// swung open around the cheek, so mouth and body are one shape. The forked fish tail flaps.
+const HX = 188, HY = 88, SLOPE = .172, seamY = x => HY - (x - HX) * SLOPE;   // cheek hinge + the line where the jaws meet
+const JAW_LV = 9, JAW_MAX = 27 * Math.PI / 180;
+const MOUTH = [122, 30, 60], DEEP = [74, 16, 40], TONGUE = '#ff7a95';
+const whaleBase = [], whaleCache = {};
+const tooth = (g, x, y, d) => [5, 3, 1].forEach((w, r) => rect(g, Math.round(x) + ((5 - w) >> 1), d > 0 ? Math.round(y) + r : Math.round(y) - 1 - r, w, 1, '#fff'));
+function whaleBody(n) {                                  // the closed whale (pixel data), tail frame n of 8
+  if (whaleBase[n]) return whaleBase[n];
+  const g = layer(300, 140), sw = Math.round(Math.sin(n / 8 * Math.PI * 2) * 6), B = '#5f86d6', D = '#4a6fc0';
+  const bend = (x, y) => [Math.round(x), Math.round(y + sw * Math.pow(Math.max(0, Math.min(1, (64 - x) / 56)), 1.4))];
+  const P = pts => pts.map(([x, y]) => bend(x, y));
+  poly(g, P([[80, 47], [58, 55], [42, 63], [34, 66], [34, 78], [42, 81], [58, 89], [80, 97]]), B);          // narrow tail stock
+  poly(g, P([[40, 65], [28, 52], [14, 40], [5, 31], [9, 48], [17, 63], [22, 72], [17, 81], [9, 96], [5, 113], [14, 104], [28, 92], [40, 79]]), B); // forked fin
+  [[7, 36], [14, 51], [20, 64]].forEach(([tx, ty]) => [ty, 144 - ty].forEach(ey => {                     // fin rays
+    for (let k = 4; k <= 30; k++) { const u = k / 30, [px, py] = bend(38 + (tx - 38) * u, 72 + (ey - 72) * u); rect(g, px, py, 1, 1, D); }
+  }));
   rect(g, 149, 18, 3, 12, '#bfe8ff'); oval(g, 150, 16, 5, 3, '#bfe8ff'); oval(g, 141, 20, 2, 2, '#bfe8ff'); oval(g, 159, 20, 2, 2, '#bfe8ff');
   oval(g, 150, 72, 100, 40, B);
   oval(g, 150, 96, 88, 15, '#cfe3ff');
-  oval(g, 160, 99, 16, 5, '#4a6fc0');
-  poly(g, [[188, 78], [246, 56], [252, 88], [232, 100]], '#7a1e3c');     // open mouth, hinged at the cheek
-  oval(g, 222, 95, 11, 3, '#ff7a95');
-  for (let x = 200; x <= 240; x += 9) rect(g, x, Math.round(78 - (x - 188) * .379) + 1, 3, 3, '#fff');
-  for (let x = 200; x <= 226; x += 9) rect(g, x, Math.round(78 + (x - 188) * .5) - 3, 3, 3, '#fff');
-  oval(g, 204, 52, 6, 6, '#fff'); rect(g, 205, 52, 3, 4, INK); rect(g, 206, 52, 1, 1, '#fff');
-  oval(g, 194, 68, 5, 3, '#ff8fa0');
-});
+  oval(g, 160, 99, 16, 5, D);
+  oval(g, 206, 58, 6, 6, '#fff'); rect(g, 207, 58, 3, 4, INK); rect(g, 208, 58, 1, 1, '#fff');
+  oval(g, 194, 74, 5, 3, '#ff8fa0');
+  return whaleBase[n] = g.getImageData(0, 0, 300, 140).data;
+}
+function whaleFrame(n, lv) {                              // tail frame n, jaw opened to level lv (0 = closed)
+  const key = n * 16 + lv;
+  if (whaleCache[key]) return whaleCache[key];
+  const th = JAW_MAX * lv / (JAW_LV - 1), c = Math.cos(th), s = Math.sin(th), S = whaleBody(n);
+  const Pt = [HX, HY], U = [249, seamY(249)], ux = U[0] - HX, uy = U[1] - HY;
+  const L = [HX + ux * c - uy * s, HY + ux * s + uy * c];                       // where the snout tip of the lower jaw ends up
+  const side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  const inTri = p => { const d1 = side(Pt, U, p), d2 = side(U, L, p), d3 = side(L, Pt, p); return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)); };
+  return whaleCache[key] = sprite(300, 140, g => {
+    const out = g.createImageData(300, 140), O = out.data;
+    for (let y = 0; y < 140; y++) for (let x = 0; x < 300; x++) {
+      const px = x + .5, py = y + .5, i = (y * 300 + x) * 4;
+      let from = -1, fill = null;
+      if (px >= HX && py > seamY(px)) {                                         // below the jaw line: lower jaw (turned) or open mouth
+        const rx = px - HX, ry = py - HY, sx = HX + rx * c + ry * s, sy = HY - rx * s + ry * c;
+        if (sx >= HX && sy > seamY(sx)) { const xi = sx | 0, yi = sy | 0; if (xi < 300 && yi >= 0 && yi < 140 && S[(yi * 300 + xi) * 4 + 3]) from = (yi * 300 + xi) * 4; }
+        else if (lv && inTri([px, py])) fill = Math.hypot(rx, ry) < 18 ? DEEP : MOUTH;
+      } else if (S[i + 3]) from = i;                                            // everything else is the plain body
+      if (from >= 0) { O[i] = S[from]; O[i + 1] = S[from + 1]; O[i + 2] = S[from + 2]; O[i + 3] = 255; }
+      else if (fill) { O[i] = fill[0]; O[i + 1] = fill[1]; O[i + 2] = fill[2]; O[i + 3] = 255; }
+    }
+    g.putImageData(out, 0, 0);
+    for (let x = HX + 1; x <= 248; x++) rect(g, x, Math.floor(seamY(x + .5)), 1, 1, INK);   // lip line
+    rect(g, HX - 3, HY - 2, 2, 1, INK); rect(g, HX - 4, HY - 4, 1, 2, INK);               // little smile curl at the cheek
+    if (lv >= 2) {
+      const m = (L[1] - Pt[1]) / (L[0] - Pt[0]), edge = x => Pt[1] + (x - Pt[0]) * m;
+      for (let x = 196; x <= 238; x++) {                                                  // tongue rests on the lower jaw
+        const t = Math.min(3, (edge(x) - seamY(x)) / 2 | 0) - (x > 232 ? (x - 232) >> 1 : 0);
+        for (let y = Math.round(edge(x)) - Math.max(0, t); t > 0 && y <= Math.round(edge(x)) + 1; y++) rect(g, x, y, 1, 1, TONGUE);
+      }
+      [204, 216, 228, 240].forEach(x => { if (edge(x) - seamY(x) >= 7) tooth(g, x, Math.floor(seamY(x + .5)) + 1, 1); });
+      [212, 226].forEach(x => { if (edge(x) - seamY(x) >= 12) tooth(g, x, Math.round(edge(x)) + 1, -1); });
+    }
+  });
+}
+// mouth opens as the whale arrives, stays wide while it eats, snaps shut after the last crab
+const jawOpen = lt => { const k = (a, b) => Math.min(1, Math.max(0, (lt - a) / (b - a))), e = u => u * u * (3 - 2 * u); return e(k(5.1, 5.6)) * (1 - e(k(7.75, 8.0))); };
 const fish2 = [{ x: 70, y: 56, speed: 22, col: '#ff9a3c', dir: -1 }, { x: 200, y: 34, speed: 30, col: '#5fd45c', dir: 1 }, { x: 300, y: 120, speed: 16, col: '#ff7ac8', dir: -1 }];
 fish2.forEach(f => f.frames = [0, 1].map(tail => sprite(40, 24, g => {
   const d = f.dir, x = 20, y = 12;
@@ -435,14 +574,15 @@ fish2.forEach(f => f.frames = [0, 1].map(tail => sprite(40, 24, g => {
   oval(g, x, y, 10, 6, f.col); oval(g, x + d, y + 3, 6, 2, '#fff1c9'); oval(g, x + d * 5, y - 2, 2, 2, '#fff');
   rect(g, x + d * 5 + (d > 0 ? 0 : -1), y - 2, 2, 2, INK);
 })));
+
 const lerp = (a, b, u) => a + (b - a) * u;
 const drawRoom = () => { sea(now * .5); screen.drawImage(roomImg, 0, 0); screen.drawImage(bedsImg, 0, 0); };
 const sea = (t, light) => {                        // lively reef: fish, kelp, corals, sand
   background(t, light);
   fish.concat(fish2).forEach(f => drawFish(f, t));
   screen.drawImage(reefFar, 0, 0);
-  weeds.forEach(w => drawWeed(w, t));
-  screen.drawImage(reef, 0, 0); screen.drawImage(floor, 0, 0);
+  drawReef(t);
+  screen.drawImage(floor, 0, 0);
   if (light) for (let x = 0; x < W; x += 2) rect(screen, x, 1 + Math.sin(x / 7 + t * 6) * 1.5, 2, 2, 'rgba(255,255,255,.8)');   // sea surface
 };
 const walkPose = lt => Math.floor(lt * 6) % 2 ? 'w1' : 'w0';
@@ -460,7 +600,7 @@ function roomOne(lt) {                               // brothers wake up and hea
       if (lt >= hop && lt < go) { const u = (lt - hop) / .4; y = lerp(y, 160, u) - 12 * Math.sin(Math.PI * u); }
       else if (lt >= go) { x += 60 * (lt - go); y = 160 - Math.abs(Math.sin(lt * 12)) * 2; pose = walkPose(lt); }
     } else sleepZ(x, y, i);
-    drawCrab(i, pose, x, y);
+    drawCrab(i, pose, x, y, KS[i], i === 5 && lt >= 3.3 && lt < 5.5 ? talk(lt) : undefined);
   }
   outlined(screen, work);
   if (lt >= 3.3 && lt < 5.5) say("LET'S GO PLAY OUTSIDE!", bedXs[5], bedTop(5), KS[5]);
@@ -470,7 +610,7 @@ const PK = [0, .54, KS[2] * Z, KS[3] * Z, KS[4] * Z, KS[5] * Z];     // leftmost
 const claw = i => [PXY[i][0], PXY[i][1] - 30 * PK[i]], kq = k => Math.round(k * 25) / 25;
 function outdoorPlay(lt) {                           // pearl game near the surface, then the whale
   sea(lt * .5, true);
-  const mx = lt < 5 ? -999 : -80 + 120 * (lt - 5), n = Math.floor((lt - .6) / .85), u = ((lt - .6) / .85) % 1;
+  const mx = lt < 5 ? -999 : lt < 7.3 ? -80 + 120 * (lt - 5) : lt < 8 ? 196 + 40 * (lt - 7.3) : 224 + 140 * (lt - 8), n = Math.floor((lt - .6) / .85), u = ((lt - .6) / .85) % 1;
   let pearl = claw(5), catcher = -1;
   if (lt >= .6) {
     if (n < 5) { const a = claw(SEQ[n]), b = claw(SEQ[n + 1]); pearl = [lerp(a[0], b[0], u), lerp(a[1], b[1], u) - 30 * Math.sin(Math.PI * u)]; if (u > .65) catcher = SEQ[n + 1]; }
@@ -485,9 +625,10 @@ function outdoorPlay(lt) {                           // pearl game near the surf
   });
   screen.drawImage(pearlImg, snap(pearl[0] - 6), snap(pearl[1] - 6));
   if (lt >= 4.9 && mx < 560) {
-    const wy = 78 + Math.sin(lt * 3) * 2;
-    screen.drawImage(whale, snap(mx - 222), snap(wy));
+    const wy = 46 + Math.sin(lt * 3) * 2;
+    screen.drawImage(whaleFrame(Math.floor(lt * 7) % 8, Math.round(jawOpen(lt) * (JAW_LV - 1))), snap(mx - 222), snap(wy));
     swept.forEach(([i, p]) => {                      // each crab swoops in an arc into the mouth, shrinking as it goes
+      if (p >= 1) return;                                  // swallowed
       const [cx, cy] = PXY[i], e = p * p * (3 - 2 * p);
       drawCrab(i, 'shock', lerp(cx, mx - 12 + (i - 1) * 6, e), lerp(cy, wy + 96 + Math.sin(lt * 9 + i), e) - 14 * Math.sin(Math.PI * p), kq(lerp(PK[i], .3, e)));
     });
@@ -500,7 +641,7 @@ function roomTwo(lt) {                               // Crabbish wakes up alone
   if (lt < 1.5) sleepZ(x, y, 0);
   if (lt >= 6.9 && lt < 7.3) { const u = (lt - 6.9) / .4; y = lerp(y, 160, u) - 12 * Math.sin(Math.PI * u); pose = 'awake'; }
   else if (lt >= 7.3) { x += 90 * (lt - 7.3); y = 160 - Math.abs(Math.sin(lt * 12)) * 2; pose = walkPose(lt); }
-  drawCrab(0, pose, x, y);
+  drawCrab(0, pose, x, y, KS[0], lt >= 3.5 && lt < 6.7 ? talk(lt) : undefined);
   outlined(screen, work);
   if (lt >= 3.5 && lt < 6.7) say('OH NO! WHERE IS EVERYONE?', x, y, KS[0], 1.5);
 }
@@ -508,7 +649,7 @@ function outdoorTracks(lt) {                         // he finds the whale track
   sea(lt * .5); screen.drawImage(tracks, 0, 0);
   const walking = lt < 3.25 || lt >= 8.6;
   const x = lt < 3.25 ? -30 + 40 * lt : lt < 8.6 ? 100 : 100 + 60 * (lt - 8.6);
-  drawCrab(0, walking ? walkPose(lt) : lt < 4.2 ? 'shock' : 'lookR', x, 172 - (walking ? Math.abs(Math.sin(lt * 12)) * 2 : 0));
+  drawCrab(0, walking ? walkPose(lt) : lt < 4.2 ? 'shock' : 'lookR', x, 172 - (walking ? Math.abs(Math.sin(lt * 12)) * 2 : 0), KS[0], lt >= 3.6 && lt < 8.4 ? talk(lt) : undefined);
   if (lt >= 3.6 && lt < 8.4) say('WHAT ARE THESE TRACKS? MAYBE THIS IS WHERE EVERYONE WENT!', x, 172, KS[0], 1.5);
 }
 
@@ -538,7 +679,7 @@ addEventListener('keydown', e => {
 // ---------- main loop ----------
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function frame(ms) {
-  if (scene === 'cutscene') { drawCutscene((ms - cs0) / 1000); return requestAnimationFrame(frame); }
+  if (scene === 'cutscene') { drawCutscene(Math.max(0, (ms - cs0) / 1000)); return requestAnimationFrame(frame); }
   const t = calm ? 0 : ms / 1000;
   background(t);
 
