@@ -15,13 +15,13 @@
     background: transparent; border: 0; padding: 0; cursor: pointer;
   }
   #play:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-  /* SKIP / REPLAY INTRO are drawn on the canvas in pixel art; these are invisible real buttons over them */
   #skip, #replay {
-    position: absolute; margin: 0; padding: 0; border: 0; background: transparent;
-    color: transparent; font-size: 0; cursor: pointer;
+    position: absolute; right: 2%; top: 3%; cursor: pointer;
+    font: bold clamp(10px, 1.8vw, 18px) monospace; letter-spacing: .1em;
+    color: #23152e; background: #fff; border: 3px solid #23152e; padding: .3em .8em;
   }
   #skip { display: none; }
-  #skip:focus-visible, #replay:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #skip:hover, #replay:hover { background: #ffe27a; }
 </style>
 </head>
 <body>
@@ -47,7 +47,7 @@ function layer(w = W, h = H) {
 }
 function rect(g, x, y, w, h, col) {
   g.fillStyle = col;
-  const r = g === screen || g.snapQ ? snap : Math.round;
+  const r = g === screen ? snap : Math.round;
   g.fillRect(r(x), r(y), w, h);
 }
 function oval(g, cx, cy, rx, ry, col) {          // hard-edged, no anti-aliasing
@@ -273,103 +273,18 @@ function words(g, str, x, y, sc, col) {
   [...str].forEach((ch, i) => { const b = GL[ch]; if (b) for (let p = 0; p < 20; p++)
     if (b[p] === '1') rect(g, x + i * 5 * sc + (p % 4) * sc, y + Math.floor(p / 4) * sc, sc, sc, col); });
 }
-// Finer font: 5x7 letters, smoothed once with Scale2x into a 10x14 grid, drawn with 3-screen-pixel dots (still pixel art, just more pixels)
-const F57 = {
-  'A': '.###.#...##...#######...##...##...#',
-  'B': '####.#...##...#####.#...##...#####.',
-  'C': '.###.#...##....#....#....#...#.###.',
-  'D': '####.#...##...##...##...##...#####.',
-  'E': '######....#....####.#....#....#####',
-  'F': '######....#....####.#....#....#....',
-  'G': '.###.#...##....#.####...##...#.####',
-  'H': '#...##...##...#######...##...##...#',
-  'I': '.###...#....#....#....#....#...###.',
-  'J': '..###...#....#....#....#.#..#..##..',
-  'K': '#...##..#.#.#..##...#.#..#..#.#...#',
-  'L': '#....#....#....#....#....#....#####',
-  'M': '#...###.###.#.##.#.##...##...##...#',
-  'N': '#...###..##.#.##..###...##...##...#',
-  'O': '.###.#...##...##...##...##...#.###.',
-  'P': '####.#...##...#####.#....#....#....',
-  'Q': '.###.#...##...##...##.#.##..#..##.#',
-  'R': '####.#...##...#####.#.#..#..#.#...#',
-  'S': '.#####....#.....###.....#....#####.',
-  'T': '#####..#....#....#....#....#....#..',
-  'U': '#...##...##...##...##...##...#.###.',
-  'V': '#...##...##...##...##...#.#.#...#..',
-  'W': '#...##...##...##.#.##.#.###.###...#',
-  'X': '#...##...#.#.#...#...#.#.#...##...#',
-  'Y': '#...##...#.#.#...#....#....#....#..',
-  'Z': '#####....#...#...#...#...#....#####',
-  '0': '.###.#...##..###.#.###..##...#.###.',
-  '1': '..#...##....#....#....#....#...###.',
-  '2': '.###.#...#....#...#...#...#...#####',
-  '3': '####.....#....#.###.....#....#####.',
-  '4': '...#...##..#.#.#..#.#####...#....#.',
-  '5': '######....####.....#....##...#.###.',
-  '6': '.###.#....#....####.#...##...#.###.',
-  '7': '#####....#...#...#...#....#....#...',
-  '8': '.###.#...##...#.###.#...##...#.###.',
-  '9': '.###.#...##...#.####....#....#.###.',
-  '!': '..#....#....#....#....#.........#..',
-  '?': '.###.#...#....#...#...#.........#..',
-  "'": '..#....#...#.......................',
-  ',': '...........................#...#...',
-  '.': '................................#..',
-  '-': '................###................'
-};
-const HI = {};
-function hiGlyph(ch) {                                    // 14 rows x 10 columns of 0/1
-  if (HI[ch]) return HI[ch];
-  const f = F57[ch]; if (!f) return null;
-  const px = (x, y) => x < 0 || y < 0 || x > 4 || y > 6 ? 0 : f[y * 5 + x] === '#' ? 1 : 0, out = [];
-  for (let y = 0; y < 7; y++) { const r0 = [], r1 = [];
-    for (let x = 0; x < 5; x++) {
-      const P = px(x, y), A = px(x, y - 1), B = px(x + 1, y), C = px(x - 1, y), D = px(x, y + 1);
-      r0.push(C === A && C !== D && A !== B ? A : P, A === B && A !== C && B !== D ? B : P);
-      r1.push(D === C && D !== B && C !== A ? C : P, B === D && B !== A && D !== C ? D : P);
-    }
-    out.push(r0, r1); }
-  return HI[ch] = out;
-}
-const PU = .75, ADV = 12, SPACE = 8;                       // dot size (art px), letter advance, space advance (in dots)
-const measure = str => [...str].reduce((w, ch) => w + (ch === ' ' ? SPACE : ADV), 0) - 2;   // width in dots
-function pixText(g, str, x, y, col) {
-  x = Math.round(x); y = Math.round(y); let cx = 0;
-  g.fillStyle = col;
-  [...str].forEach(ch => {
-    const gl = hiGlyph(ch);
-    if (gl) gl.forEach((row, r) => { let c = 0;
-      while (c < 10) { if (!row[c]) { c++; continue; } let e = c; while (e < 10 && row[e]) e++;
-        g.fillRect(snap(x + (cx + c) * PU), snap(y + r * PU), (e - c) * PU, PU); c = e; } });
-    cx += ch === ' ' ? SPACE : ADV;
-  });
-}
-function bubble(str, cx, base, tailX, sc = 2, g = screen) {   // `base` = y of the bubble's bottom edge
+function bubble(str, cx, base, tailX, sc = 2) {   // `base` = y of the bubble's bottom edge
   const lines = [''];
   str.split(' ').forEach(wd => { const t = (lines[lines.length - 1] + ' ' + wd).trim();
-    if (t.length <= 24) lines[lines.length - 1] = t; else lines.push(wd); });
-  const PITCH = 18 * PU, w = Math.ceil(Math.max(...lines.map(measure)) * PU) + 10, h = Math.ceil((lines.length - 1) * PITCH + 14 * PU) + 10, top = base - h;
-  const x = g === screen ? Math.max(4, Math.min(W - 4 - w, Math.round(cx - w / 2))) : Math.round(cx - w / 2), tx = Math.max(x + 8, Math.min(x + w - 8, Math.round(tailX)));
-  const box = (X, Y, B, H, c) => { rect(g, X + 1, Y, B - 2, H, c); rect(g, X, Y + 1, B, H - 2, c); };
+    if (t.length <= 26) lines[lines.length - 1] = t; else lines.push(wd); });
+  const w = Math.max(...lines.map(l => l.length)) * 5 * sc - sc + 8, h = lines.length * 6 * sc - sc + 8, top = base - h;
+  const x = Math.max(4, Math.min(W - 4 - w, Math.round(cx - w / 2))), tx = Math.max(x + 8, Math.min(x + w - 8, Math.round(tailX)));
+  const box = (X, Y, B, H, c) => { rect(screen, X + 1, Y, B - 2, H, c); rect(screen, X, Y + 1, B, H - 2, c); };
   box(x - 1, top - 1, w + 2, h + 2, INK);
-  for (let k = 0; k < 5; k++) rect(g, tx - 4 + k, base - 1 + 2 * k, 9 - 2 * k, 2, INK);
+  for (let k = 0; k < 5; k++) rect(screen, tx - 4 + k, base - 1 + 2 * k, 9 - 2 * k, 2, INK);
   box(x, top, w, h, '#fff');
-  for (let k = 0; k < 4; k++) rect(g, tx - 3 + k, base - 1 + 2 * k, 7 - 2 * k, 2, '#fff');
-  lines.forEach((l, i) => pixText(g, l, x + 5, top + 5 + i * PITCH, INK));
-  return { x, top, w, h, tx };
-}
-const bubbleCache = {};
-function bubbleSprite(str) {                       // a speech bubble pre-drawn once, so it can be shrunk and moved around as pixel art
-  if (bubbleCache[str]) return bubbleCache[str];
-  const c = document.createElement('canvas'); c.width = W * 4; c.height = 70 * 4;
-  const g = c.getContext('2d'); g.setTransform(4, 0, 0, 4, 0, 0); g.snapQ = true;
-  const r = bubble(str, W / 2, 50, W / 2, 2, g);
-  return bubbleCache[str] = { c, l: r.x - 1, t: r.top - 1, w: r.w + 2, h: 60 - (r.top - 1), tx: r.tx, tipY: 59 };
-}
-function drawBubbleScaled(str, tipX, tipY, k) {      // tail tip at (tipX, tipY); k = size (1 = normal)
-  const b = bubbleSprite(str);
-  screen.drawImage(b.c, b.l * 4, b.t * 4, b.w * 4, b.h * 4, tipX - (b.tx - b.l) * k, tipY - (b.tipY - b.t) * k, b.w * k, b.h * k);
+  for (let k = 0; k < 4; k++) rect(screen, tx - 3 + k, base - 1 + 2 * k, 7 - 2 * k, 2, '#fff');
+  lines.forEach((l, i) => words(screen, l, x + 4, top + 4 + i * 6 * sc, sc, INK));
 }
 function poly(g, pts, col) {
   const ys = pts.map(p => p[1]);
@@ -409,23 +324,13 @@ function crabSprite(i, pose, k, mouth) {
       const ex = ax + s * R(6), ey = by - R(4) - sh - R(3);
       oval(g, ex, ey, R(4), R(4), '#fff');
       if (asleep) { oval(g, ex, ey, R(4), R(4), main); rect(g, ex - R(3), ey, R(6), 1, INK); }
-      else { const pw = Math.max(2, R(3)), pxx = ex - 1 + look * Math.round(R(1.5)); rect(g, pxx, ey, pw, pw, INK); rect(g, pxx, ey, 1, 1, '#fff'); }   // shiny pupil
+      else rect(g, ex - 1 + look * Math.round(R(1.5)), ey, Math.max(2, R(3)), Math.max(2, R(3)), INK);
       rect(g, ax + s * R(10) - 1, by + R(1), R(3), Math.max(1, R(2)), '#ff8fa0');
     });
     const mo = mouth === undefined ? (shock ? 2 : 0) : mouth;                  // 0 closed, 1 half open, 2 wide open
-    const u = Math.max(1, R(1));
-    if (mo === 2) {                                                              // big happy open mouth with a tongue
-      oval(g, ax, by + R(3), R(4), R(3), INK);
-      g.clearRect(ax - R(4) - 1, by - 1, R(8) + 2, R(2) + 1 - (R(3) > 2 ? 0 : 1));   // flat top edge, round bottom
-      oval(g, ax, by + R(5), Math.max(1, R(2)), Math.max(1, R(1)), '#ff7a95');
-    } else if (mo === 1) {                                                       // smiling, half open
-      oval(g, ax, by + R(2), R(3), Math.max(1, R(2)), INK); rect(g, ax - R(3), by + R(1), u, u, INK); rect(g, ax + R(3) - u, by + R(1), u, u, INK);
-      rect(g, ax - Math.max(1, R(1)), by + R(3), Math.max(2, R(2)), u, '#ff7a95');
-    } else {                                                                     // closed, curved up into a smile
-      const sw = Math.max(2, R(4)), my = by + R(2);
-      rect(g, ax - sw, my, u, u, INK); rect(g, ax + sw - u, my, u, u, INK);        // cheeks-high corners
-      rect(g, ax - sw + u, my + u, sw * 2 - u * 2, u, INK);                        // bottom of the smile
-    }
+    if (mo === 2) oval(g, ax, by + R(3), R(3), R(3), INK);
+    else if (mo === 1) oval(g, ax, by + R(2), R(3), Math.max(1, R(1)), INK);
+    else rect(g, ax - R(4), by + R(2), R(8), 1, INK);
   });
   return crabCache[key] = { c, ax, ay };
 }
@@ -586,41 +491,33 @@ function drawReef(t) {
   screen.drawImage(reefFront.canvas, 0, 0);
 }
 const pearlImg = sprite(12, 12, g => { oval(g, 6, 6, 4, 4, '#fdeaf5'); rect(g, 4, 4, 2, 2, '#fff'); });
-const PRINT_X = [140, 244];                          // left end of each tail print in the sand
-const printImg = sprite(44, 22, g => {                // one tail-shaped print: wide notched fluke on the left, narrow stock on the right
-  for (let i = 0; i < 36; i++) {
-    const half = Math.round(2 + i * .14), cx = 2 + (35 - i);
-    rect(g, cx, 11 - half, 1, half * 2, '#b87832');
-    if (i > 27) { const n = Math.round((i - 27) * .8); g.clearRect(cx, 11 - n, 1, n * 2); }
-  }
+const tracks = sprite(400, H, g => {                 // two tail-shaped prints in the sand
+  [140, 244].forEach(x0 => { for (let i = 0; i < 36; i++) {
+    const half = Math.round(2 + i * .14), cx = x0 + (35 - i);
+    rect(g, cx, 172 - half, 1, half * 2, '#b87832');
+    if (i > 27) { const n = Math.round((i - 27) * .8); g.clearRect(cx, 172 - n, 1, n * 2); }
+  } });
 });
-const tracks = layer(400, H); PRINT_X.forEach(x0 => tracks.drawImage(printImg, x0 - 2, 161)); const tracksImg = tracks.canvas;
 // Whale: faces right. The lower jaw is made of the same pixels as the rest of the whale,
 // swung open around the cheek, so mouth and body are one shape. The forked fish tail flaps.
 const HX = 188, HY = 88, SLOPE = .172, seamY = x => HY - (x - HX) * SLOPE;   // cheek hinge + the line where the jaws meet
 const JAW_LV = 9, JAW_MAX = 27 * Math.PI / 180;
 const MOUTH = [122, 30, 60], DEEP = [74, 16, 40], TONGUE = '#ff7a95';
 const whaleBase = [], whaleCache = {};
-const TAIL_C = [[104, 72, 40], [84, 73, 32], [70, 79, 21], [56, 91, 12], [44, 102, 7], [34, 110, 5]];   // centre line + half-thickness of the tail stock
-function whaleBody(n) {                                  // the closed whale (pixel data); n = how far the tail is lifted (n * 2 degrees)
+function whaleBody(n) {                                  // the closed whale (pixel data), tail frame n of 8
   if (whaleBase[n]) return whaleBase[n];
-  const g = layer(300, 140), B = '#5f86d6', D = '#4a6fc0', a = n * 2 * Math.PI / 180, PV = [100, 72];
-  const T = ([x, y]) => {                                  // the tail bends up from its root: no bend at the body, full bend at the tip, so it never comes apart
-    const w = Math.pow(Math.max(0, Math.min(1, (PV[0] - x) / 97)), .9), c = Math.cos(a * w), s = Math.sin(a * w), dx = x - PV[0], dy = y - PV[1];
-    return [Math.round(PV[0] + dx * c - dy * s), Math.round(PV[1] + dx * s + dy * c)];
-  };
-  const top = [], bot = [];
-  TAIL_C.forEach(([x, y, h], i) => {                      // the stock grows out of the body and narrows as it droops toward the sand
-    const p = TAIL_C[Math.max(0, i - 1)], q = TAIL_C[Math.min(TAIL_C.length - 1, i + 1)], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy);
-    top.push([x - dy / l * h, y + dx / l * h]); bot.push([x + dy / l * h, y - dx / l * h]);
-  });
-  const fluke = [[24, 104], [14, 105], [6, 108], [3, 110], [9, 113], [3, 117], [8, 119], [20, 120], [36, 119]];   // flat fluke lying on the ground, notched at the end
-  poly(g, [...top, ...fluke, ...bot.reverse()].map(T), B);
-  [111, 115].forEach(y => { for (let x = 8; x <= 34; x++) { const [px, py] = T([x, y]); rect(g, px, py, 1, 1, D); } });   // fluke rays
+  const g = layer(300, 140), sw = Math.round(Math.sin(n / 8 * Math.PI * 2) * 6), B = '#5f86d6', D = '#4a6fc0';
+  const bend = (x, y) => [Math.round(x), Math.round(y + sw * Math.pow(Math.max(0, Math.min(1, (64 - x) / 56)), 1.4))];
+  const P = pts => pts.map(([x, y]) => bend(x, y));
+  poly(g, P([[80, 47], [58, 55], [42, 63], [34, 66], [34, 78], [42, 81], [58, 89], [80, 97]]), B);          // narrow tail stock
+  poly(g, P([[40, 65], [28, 52], [14, 40], [5, 31], [9, 48], [17, 63], [22, 72], [17, 81], [9, 96], [5, 113], [14, 104], [28, 92], [40, 79]]), B); // forked fin
+  [[7, 36], [14, 51], [20, 64]].forEach(([tx, ty]) => [ty, 144 - ty].forEach(ey => {                     // fin rays
+    for (let k = 4; k <= 30; k++) { const u = k / 30, [px, py] = bend(38 + (tx - 38) * u, 72 + (ey - 72) * u); rect(g, px, py, 1, 1, D); }
+  }));
   rect(g, 149, 18, 3, 12, '#bfe8ff'); oval(g, 150, 16, 5, 3, '#bfe8ff'); oval(g, 141, 20, 2, 2, '#bfe8ff'); oval(g, 159, 20, 2, 2, '#bfe8ff');
-  const bd = layer(300, 140); oval(bd, 150, 72, 100, 40, B); g.drawImage(bd.canvas, 84, 0, 216, 140, 84, 0, 216, 140);   // body; behind x=84 the tail takes over
+  oval(g, 150, 72, 100, 40, B);
   const bl = layer(300, 140); oval(bl, 150, 72, 100, 40, '#ffffff');                 // white underside = the lower part of the body itself
-  for (let x = 84; x < 252; x++) { const y0 = Math.ceil(x >= HX ? seamY(x + .5) : 88 + 6 * Math.pow((x - 150) / 100, 2) + 20 * Math.pow(Math.max(0, (130 - x) / 46), 1.5)); g.drawImage(bl.canvas, x, y0, 1, 140 - y0, x, y0, 1, 140 - y0); }
+  for (let x = 40; x < 252; x++) { const y0 = Math.ceil(x >= HX ? seamY(x + .5) : 88 + 6 * Math.pow((x - 150) / 100, 2)); g.drawImage(bl.canvas, x, y0, 1, 140 - y0, x, y0, 1, 140 - y0); }
   oval(g, 206, 58, 6, 6, '#fff'); rect(g, 207, 58, 3, 4, INK); rect(g, 208, 58, 1, 1, '#fff');
   oval(g, 194, 74, 5, 3, '#ff8fa0');
   return whaleBase[n] = g.getImageData(0, 0, 300, 140).data;
@@ -659,12 +556,6 @@ function whaleFrame(n, lv) {                              // tail frame n, jaw o
   });
 }
 // mouth opens as the whale arrives, stays wide while it eats, snaps shut after the last crab
-const SLAMS = PRINT_X.map(x0 => 8 + (x0 - 8) / 140), STROKE = .74;      // moment the tail lands for each print (whale moves 140px/s then)
-const tailLevel = lt => {                                  // 0 = tail resting flat on the sand
-  let deg = 7 * (1 - Math.cos(lt * 5.5)) / 2;                // gentle up-and-down while it glides
-  SLAMS.forEach(ts => { const u = (lt - (ts - STROKE)) / STROKE; if (u >= 0 && u < 1) deg = 46 * Math.sin(Math.PI * Math.pow(u, 1.5)); });   // lift high, then slam down
-  return Math.max(0, Math.min(23, Math.round(deg / 2)));
-};
 const jawOpen = lt => { const k = (a, b) => Math.min(1, Math.max(0, (lt - a) / (b - a))), e = u => u * u * (3 - 2 * u); return e(k(5.1, 5.6)) * (1 - e(k(7.75, 8.0))); };
 const fish2 = [{ x: 70, y: 56, speed: 22, col: '#ff9a3c', dir: -1 }, { x: 200, y: 34, speed: 30, col: '#5fd45c', dir: 1 }, { x: 300, y: 120, speed: 16, col: '#ff7ac8', dir: -1 }];
 fish2.forEach(f => f.frames = [0, 1].map(tail => sprite(40, 24, g => {
@@ -715,11 +606,9 @@ function outdoorPlay(lt) {                           // pearl game near the surf
     if (n < 5) { const a = claw(SEQ[n]), b = claw(SEQ[n + 1]); pearl = [lerp(a[0], b[0], u), lerp(a[1], b[1], u) - 30 * Math.sin(Math.PI * u)]; if (u > .65) catcher = SEQ[n + 1]; }
     else pearl = [PXY[SEQ[5]][0] + 14, PXY[SEQ[5]][1] - 2];
   }
-  SLAMS.forEach((ts, k) => { if (lt >= ts) screen.drawImage(printImg, PRINT_X[k] - 2, 161); });   // each slam leaves a print in the sand
-  const swept = [], yells = [];                      // yells = "NOOO!" bubbles, each follows its crab into the whale's mouth
+  const swept = [];
   ORDER.forEach(i => {
     const [cx, cy] = PXY[i], p = (lt - (5 + (cx + 30) / 120)) / .45;          // sucked in once the mouth is ~50px away
-    if (p > -1.2 && p <= 0) yells.push([cx, cy, kq(PK[i]), 1]);              // the crab sees it coming and starts yelling
     if (p > 0) { swept.push([i, Math.min(1, p)]); return; }
     const scared = mx > cx - 150, hop = scared ? 0 : Math.max(0, Math.sin(lt * 3 + i * 2.1) - .75) * 10;
     drawCrab(i, i === catcher ? 'wave' : scared ? 'shock' : pearl[0] < cx ? 'lookL' : 'lookR', cx, cy - hop, kq(PK[i]));
@@ -728,17 +617,13 @@ function outdoorPlay(lt) {                           // pearl game near the surf
   if (lt >= 4.9 && mx < 560) {
     const wy = 46 + Math.sin(lt * 3) * 2;
     const lv = Math.round(jawOpen(lt) * (JAW_LV - 1)), ox = snap(mx - 222), oy = snap(wy);
-    screen.drawImage(whaleFrame(tailLevel(lt), lv), ox, oy);
+    screen.drawImage(whaleFrame(Math.floor(lt * 7) % 8, lv), ox, oy);
     const inMouth = [], tgt = i => [mx + (i - 3) * 4, wy + 96];                    // where a swallowed crab sits
     swept.forEach(([i, p]) => {                      // each crab swoops in an arc into the mouth, shrinking as it goes
       if (p >= 1) { inMouth.push(i); return; }
       const [cx, cy] = PXY[i], e = p * p * (3 - 2 * p), [tx, ty] = tgt(i);
-      const qx = lerp(cx, tx, e), qy = lerp(cy, ty + Math.sin(lt * 9 + i), e) - 14 * Math.sin(Math.PI * p), qk = kq(lerp(PK[i], .3, e));
-      drawCrab(i, 'shock', qx, qy, qk);
-      yells.push([qx, qy, qk, lerp(1, .12, e)]);                              // the text box shrinks and goes into the mouth with the crab
+      drawCrab(i, 'shock', lerp(cx, tx, e), lerp(cy, ty + Math.sin(lt * 9 + i), e) - 14 * Math.sin(Math.PI * p), kq(lerp(PK[i], .3, e)));
     });
-    SLAMS.forEach((ts, k) => { const u = (lt - ts) / .35; if (u < 0 || u >= 1) return;       // little puff of sand at each slam
-      for (let j = 0; j < 8; j++) rect(screen, PRINT_X[k] + 3 + j * 4 + (j % 2 ? -1 : 1) * u * 6, 168 - u * (10 + j % 3 * 4) + u * u * 8, 2, 2, '#e7c27a'); });
     if (lv > 0 && inMouth.length) {                  // swallowed crabs stay visible inside the mouth until the jaw has fully closed
       const th = JAW_MAX * lv / (JAW_LV - 1), c = Math.cos(th), s = Math.sin(th), U = [249, seamY(249)], ux = U[0] - HX, uy = U[1] - HY;
       screen.save(); screen.beginPath();
@@ -747,7 +632,6 @@ function outdoorPlay(lt) {                           // pearl game near the surf
       screen.restore();
     }
   }
-  yells.forEach(([x, y, k, bs]) => drawBubbleScaled('NOOO!', x, y - 34 * k + 1, bs));   // drawn last so the whale never covers them
 }
 function roomTwo(lt) {                               // Crabbish wakes up alone
   drawRoom(); work.clearRect(0, 0, W, H);
@@ -761,7 +645,7 @@ function roomTwo(lt) {                               // Crabbish wakes up alone
   if (lt >= 3.5 && lt < 6.7) say('OH NO! WHERE IS EVERYONE?', x, y, KS[0], 1.5);
 }
 function outdoorTracks(lt) {                         // he finds the whale tracks and follows them
-  sea(lt * .5); screen.drawImage(tracksImg, 0, 0);
+  sea(lt * .5); screen.drawImage(tracks, 0, 0);
   const walking = lt < 3.25 || lt >= 8.6;
   const x = lt < 3.25 ? -30 + 40 * lt : lt < 8.6 ? 100 : 100 + 60 * (lt - 8.6);
   drawCrab(0, walking ? walkPose(lt) : lt < 4.2 ? 'shock' : 'lookR', x, 172 - (walking ? Math.abs(Math.sin(lt * 12)) * 2 : 0), KS[0], lt >= 3.6 && lt < 8.4 ? talk(lt) : undefined);
@@ -770,25 +654,9 @@ function outdoorTracks(lt) {                         // he finds the whale track
 
 const BOUNDS = [0, 12, 23, 34, 47], SCENES = [roomOne, outdoorPlay, roomTwo, outdoorTracks];
 const skip = document.getElementById('skip'), replay = document.getElementById('replay');
-const btnRect = label => { const w = Math.ceil(measure(label) * PU) + 12; return { x: W - 6 - w, y: 5, w, h: 21 }; };
-const BTN = { skip: btnRect('SKIP'), replay: btnRect('REPLAY INTRO') }, hv = { skip: false, replay: false }, dn = { skip: false, replay: false };
-[['skip', skip], ['replay', replay]].forEach(([k, el]) => {                  // invisible HTML buttons sit exactly over the drawn ones
-  const r = BTN[k]; Object.assign(el.style, { left: r.x / W * 100 + '%', top: r.y / H * 100 + '%', width: r.w / W * 100 + '%', height: r.h / H * 100 + '%' });
-  el.onpointerenter = el.onfocus = () => hv[k] = true;
-  el.onpointerleave = el.onblur = () => hv[k] = dn[k] = false;
-  el.onpointerdown = () => dn[k] = true;
-  el.onpointerup = el.onpointercancel = () => dn[k] = false;
-});
-function drawPixelButton(label, r, hover, down) {
-  const box = (x, y, w, h, c) => { rect(screen, x + 1, y, w - 2, h, c); rect(screen, x, y + 1, w, h - 2, c); };
-  box(r.x, r.y, r.w, r.h, INK);
-  box(r.x + 1, r.y + 1, r.w - 2, r.h - 2, hover ? '#ffe27a' : '#ffffff');
-  if (!down) rect(screen, r.x + 2, r.y + r.h - 4, r.w - 4, 2, hover ? '#e3b93c' : '#cfc4da');     // chunky bottom edge
-  pixText(screen, label, r.x + (r.w - measure(label) * PU) / 2, r.y + 5 + (down ? 1 : 0), INK);
-}
-function startCutscene() { hv.skip = hv.replay = dn.skip = dn.replay = false; scene = 'cutscene'; cs0 = performance.now(); button.style.display = 'none'; replay.style.display = 'none'; skip.style.display = 'block'; }
+function startCutscene() { scene = 'cutscene'; cs0 = performance.now(); button.style.display = 'none'; replay.style.display = 'none'; skip.style.display = 'block'; }
 function endCutscene() {
-  hv.skip = hv.replay = dn.skip = dn.replay = false; writeSave({ seenIntro: true }); seen = true; scene = 'title';
+  writeSave({ seenIntro: true }); seen = true; scene = 'title';
   skip.style.display = 'none'; button.style.display = ''; replay.style.display = '';
   // later: start the first level here
 }
@@ -799,7 +667,6 @@ function drawCutscene(T) {
   SCENES[s](T - BOUNDS[s]);
   const a = Math.max(...BOUNDS.map(b => 1 - Math.abs(T - b) / .5));   // fade in/out at each cut
   if (a > 0) { screen.fillStyle = 'rgba(0,0,0,' + Math.min(1, a) + ')'; screen.fillRect(0, 0, W, H); }
-  drawPixelButton('SKIP', BTN.skip, hv.skip, dn.skip);
 }
 skip.onclick = endCutscene;
 replay.onclick = startCutscene;
@@ -825,7 +692,6 @@ function frame(ms) {
   screen.drawImage(crabs[crab], 130, 26 + bob);   // standing on top of the title
 
   drawButton();
-  drawPixelButton('REPLAY INTRO', BTN.replay, hv.replay, dn.replay);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
