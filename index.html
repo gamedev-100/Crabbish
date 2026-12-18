@@ -472,21 +472,14 @@ CLUMPS.forEach(([x]) => stamp(reefBack, x, 169, 'rock', '#6f88b8', 15));
 CLUMPS.forEach(([x, back]) => stamp(reefBack, x, 167, ...back));
 CLUMPS.forEach(([x, , front], i) => stamp(reefFront, x + (i % 2 ? -11 : 11), 171, ...front));
 
-const KELP_N = 24, KP = [['#2f9e6a', '#86e8aa', '#1d6f50'], ['#3aa564', '#a0f0b0', '#23794f'], ['#5bb04f', '#b9f59a', '#2f7f3a']];
-const kelp = KELP_AT.map(([x, h], i) => ({ x, h, ph: i * 1.9, pal: KP[i % 3], frames: [] }));
+const KELP_N = 24, KP = ['#2fae62', '#7cc943'];                       // same greens and same blocky stalk-with-nubs shape as the title screen
+const kelp = KELP_AT.map(([x, h], i) => ({ x, h, ph: i * 1.9, col: KP[i % 2], frames: [] }));
 kelp.forEach(k => { for (let n = 0; n < KELP_N; n++) k.frames.push(sprite(48, 84, g => {
-  const [col, hi, dk] = k.pal, bx = 24, by = 80, ph = n / KELP_N * Math.PI * 2;
-  for (let i = 0; i < k.h; i++) {
-    const sway = Math.sin(ph + i * .09) * Math.pow(i / k.h, 1.2) * 7, w = i < k.h * .35 ? 4 : 3, x0 = bx + sway - (w >> 1);
-    rect(g, x0, by - i, w, 1, col); rect(g, x0, by - i, 1, 1, hi); rect(g, x0 + w - 1, by - i, 1, 1, dk);
-    if (i >= 7 && i < k.h - 10 && i % 9 === 7) {                      // long leaf blades curl up and out, alternating sides
-      const side = (i / 9 | 0) % 2 ? -1 : 1, len = 11 - (i / k.h * 4 | 0);
-      for (let j = 0; j < len; j++) {
-        const lx = bx + sway + side * (2 + j * 1.1) - (side < 0 ? 2 : 0), ly = by - i - Math.round(j * .7 + j * j * .09);
-        const tw = j < 2 ? 2 : j < len - 4 ? 3 : j < len - 1 ? 2 : 1;
-        rect(g, lx, ly, 2, tw, col); rect(g, lx, ly, 2, 1, hi); if (tw > 1) rect(g, lx, ly + tw - 1, 2, 1, dk);
-      }
-    }
+  const ph = n / KELP_N * Math.PI * 2;
+  for (let i = 0; i < k.h; i += 2) {
+    const sway = Math.sin(ph + i * .12) * (i / k.h) * 6;
+    rect(g, 21 + sway, 78 - i, 5, 3, k.col);
+    if (i % 8 === 2) rect(g, 21 + sway + (i % 16 > 8 ? 5 : -4), 76 - i, 4, 3, k.col);
   }
 })); });
 function drawReef(t) {
@@ -511,7 +504,6 @@ const HX = 188, HY = 88, SLOPE = .172, seamY = x => HY - (x - HX) * SLOPE;   // 
 const JAW_LV = 9, JAW_MAX = 27 * Math.PI / 180;
 const MOUTH = [122, 30, 60], DEEP = [74, 16, 40], TONGUE = '#ff7a95';
 const whaleBase = [], whaleCache = {};
-const tooth = (g, x, y, d) => [5, 3, 1].forEach((w, r) => rect(g, Math.round(x) + ((5 - w) >> 1), d > 0 ? Math.round(y) + r : Math.round(y) - 1 - r, w, 1, '#fff'));
 function whaleBody(n) {                                  // the closed whale (pixel data), tail frame n of 8
   if (whaleBase[n]) return whaleBase[n];
   const g = layer(300, 140), sw = Math.round(Math.sin(n / 8 * Math.PI * 2) * 6), B = '#5f86d6', D = '#4a6fc0';
@@ -524,8 +516,8 @@ function whaleBody(n) {                                  // the closed whale (pi
   }));
   rect(g, 149, 18, 3, 12, '#bfe8ff'); oval(g, 150, 16, 5, 3, '#bfe8ff'); oval(g, 141, 20, 2, 2, '#bfe8ff'); oval(g, 159, 20, 2, 2, '#bfe8ff');
   oval(g, 150, 72, 100, 40, B);
-  oval(g, 150, 96, 88, 15, '#cfe3ff');
-  oval(g, 160, 99, 16, 5, D);
+  const bl = layer(300, 140); oval(bl, 150, 72, 100, 40, '#ffffff');                 // white underside = the lower part of the body itself
+  for (let x = 40; x < 252; x++) { const y0 = Math.ceil(x >= HX ? seamY(x + .5) : 88 + 6 * Math.pow((x - 150) / 100, 2)); g.drawImage(bl.canvas, x, y0, 1, 140 - y0, x, y0, 1, 140 - y0); }
   oval(g, 206, 58, 6, 6, '#fff'); rect(g, 207, 58, 3, 4, INK); rect(g, 208, 58, 1, 1, '#fff');
   oval(g, 194, 74, 5, 3, '#ff8fa0');
   return whaleBase[n] = g.getImageData(0, 0, 300, 140).data;
@@ -560,8 +552,6 @@ function whaleFrame(n, lv) {                              // tail frame n, jaw o
         const t = Math.min(3, (edge(x) - seamY(x)) / 2 | 0) - (x > 232 ? (x - 232) >> 1 : 0);
         for (let y = Math.round(edge(x)) - Math.max(0, t); t > 0 && y <= Math.round(edge(x)) + 1; y++) rect(g, x, y, 1, 1, TONGUE);
       }
-      [204, 216, 228, 240].forEach(x => { if (edge(x) - seamY(x) >= 7) tooth(g, x, Math.floor(seamY(x + .5)) + 1, 1); });
-      [212, 226].forEach(x => { if (edge(x) - seamY(x) >= 12) tooth(g, x, Math.round(edge(x)) + 1, -1); });
     }
   });
 }
@@ -626,12 +616,21 @@ function outdoorPlay(lt) {                           // pearl game near the surf
   screen.drawImage(pearlImg, snap(pearl[0] - 6), snap(pearl[1] - 6));
   if (lt >= 4.9 && mx < 560) {
     const wy = 46 + Math.sin(lt * 3) * 2;
-    screen.drawImage(whaleFrame(Math.floor(lt * 7) % 8, Math.round(jawOpen(lt) * (JAW_LV - 1))), snap(mx - 222), snap(wy));
+    const lv = Math.round(jawOpen(lt) * (JAW_LV - 1)), ox = snap(mx - 222), oy = snap(wy);
+    screen.drawImage(whaleFrame(Math.floor(lt * 7) % 8, lv), ox, oy);
+    const inMouth = [], tgt = i => [mx + (i - 3) * 4, wy + 96];                    // where a swallowed crab sits
     swept.forEach(([i, p]) => {                      // each crab swoops in an arc into the mouth, shrinking as it goes
-      if (p >= 1) return;                                  // swallowed
-      const [cx, cy] = PXY[i], e = p * p * (3 - 2 * p);
-      drawCrab(i, 'shock', lerp(cx, mx - 12 + (i - 1) * 6, e), lerp(cy, wy + 96 + Math.sin(lt * 9 + i), e) - 14 * Math.sin(Math.PI * p), kq(lerp(PK[i], .3, e)));
+      if (p >= 1) { inMouth.push(i); return; }
+      const [cx, cy] = PXY[i], e = p * p * (3 - 2 * p), [tx, ty] = tgt(i);
+      drawCrab(i, 'shock', lerp(cx, tx, e), lerp(cy, ty + Math.sin(lt * 9 + i), e) - 14 * Math.sin(Math.PI * p), kq(lerp(PK[i], .3, e)));
     });
+    if (lv > 0 && inMouth.length) {                  // swallowed crabs stay visible inside the mouth until the jaw has fully closed
+      const th = JAW_MAX * lv / (JAW_LV - 1), c = Math.cos(th), s = Math.sin(th), U = [249, seamY(249)], ux = U[0] - HX, uy = U[1] - HY;
+      screen.save(); screen.beginPath();
+      screen.moveTo(ox + HX, oy + HY); screen.lineTo(ox + U[0], oy + U[1]); screen.lineTo(ox + HX + ux * c - uy * s, oy + HY + ux * s + uy * c); screen.closePath(); screen.clip();
+      inMouth.forEach(i => { const [tx, ty] = tgt(i); drawCrab(i, 'shock', tx, ty + Math.sin(lt * 9 + i), .3); });
+      screen.restore();
+    }
   }
 }
 function roomTwo(lt) {                               // Crabbish wakes up alone
