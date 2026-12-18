@@ -15,12 +15,21 @@
     background: transparent; border: 0; padding: 0; cursor: pointer;
   }
   #play:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  #skip, #replay {
+    position: absolute; right: 2%; top: 3%; cursor: pointer;
+    font: bold clamp(10px, 1.8vw, 18px) monospace; letter-spacing: .1em;
+    color: #23152e; background: #fff; border: 3px solid #23152e; padding: .3em .8em;
+  }
+  #skip { display: none; }
+  #skip:hover, #replay:hover { background: #ffe27a; }
 </style>
 </head>
 <body>
 <div id="stage">
   <canvas id="game" width="1280" height="720"></canvas>
   <button id="play" aria-label="Play"></button>
+  <button id="skip">SKIP</button>
+  <button id="replay">REPLAY INTRO</button>
 </div>
 
 <script>
@@ -193,9 +202,10 @@ function drawWeed(w, t) {
   screen.drawImage(w.frames[n], snap(wrap(w.x - 20 * t) - 13), 110);
 }
 
-function background(t) {
+function background(t, light) {
   const water = screen.createLinearGradient(0, 0, 0, H);
-  ['#5fd4e8','#46bfe0','#36a7d6','#2b8cc6','#2473b0','#1f5d97','#1b4a80']  // one per future level
+  (light ? ['#e6fdff','#c4f4fb','#9fe9f5','#7adcee','#5fd4e8','#46bfe0','#36a7d6']
+    : ['#5fd4e8','#46bfe0','#36a7d6','#2b8cc6','#2473b0','#1f5d97','#1b4a80'])  // one per future level
     .forEach((c, i, all) => water.addColorStop(i / (all.length - 1), c));
   screen.fillStyle = water;
   screen.fillRect(0, 0, W, H);
@@ -204,7 +214,7 @@ function background(t) {
       rect(screen, wrap(i * 85 - 4 * t) - y * .4, y, 14, 2, 'rgba(255,255,255,.07)');
   for (let i = 0; i < 8; i++) {                                      // far rocks
     const x = wrap(i * 50 - 7 * t);
-    oval(screen, x, 166, 34, 20 + (i * 17) % 26, '#1d5688');
+    oval(screen, x, 166, 34, 20 + (i * 17) % 26, (light ? '#5fb2d8' : '#1d5688'));
   }
   for (let i = 0; i < 18; i++) {                                     // bubbles
     const x = wrap(i * 73 - 10 * t) + Math.round(Math.sin(t * 3 + i) * 2);
@@ -232,7 +242,7 @@ button.onpointerenter = button.onfocus = () => hover = true;
 button.onpointerleave = button.onblur = () => hover = down = false;
 button.onpointerdown = () => down = true;
 button.onpointerup = button.onpointercancel = () => down = false;
-button.onclick = () => { /* start the game here later */ };
+button.onclick = () => { if (!seen) startCutscene(); else { /* start the game here later */ } };
 
 function drawButton() {
   work.clearRect(0, 0, W, H);
@@ -247,9 +257,288 @@ function drawButton() {
   outlined(screen, work);
 }
 
+// ---------- save data ----------
+function loadSave() { try { return JSON.parse(localStorage.getItem('crabbish-save')) || {}; } catch (e) { return {}; } }
+function writeSave(d) { try { localStorage.setItem('crabbish-save', JSON.stringify({ ...loadSave(), ...d })); } catch (e) {} }
+let seen = !!loadSave().seenIntro, scene = 'title', cs0 = 0, now = 0;
+
+// ---------- cutscene: pixel font + speech bubbles (4x5, easier to read) ----------
+const GL = { A:'01101001111110011001', B:'11101001111010011110', C:'01111000100010000111', D:'11101001100110011110',
+  E:'11111000111010001111', G:'01111000101110010111', H:'10011001111110011001', I:'11100100010001001110',
+  K:'10011010110010101001', L:'10001000100010001111', M:'10011111111110011001', N:'10011101101110011001',
+  O:'01101001100110010110', P:'11101001111010001000', R:'11101001111010101001', S:'01111000011000011110',
+  T:'11110100010001000100', U:'10011001100110010110', V:'10011001100101100110', W:'10011001111111111001',
+  Y:'10011001011001000100', Z:'11110010010010001111', '!':'01000100010000000100', '?':'01101001001000000010', "'":'01000100000000000000' };
+function words(g, str, x, y, sc, col) {
+  [...str].forEach((ch, i) => { const b = GL[ch]; if (b) for (let p = 0; p < 20; p++)
+    if (b[p] === '1') rect(g, x + i * 5 * sc + (p % 4) * sc, y + Math.floor(p / 4) * sc, sc, sc, col); });
+}
+function bubble(str, cx, base, tailX, sc = 2) {   // `base` = y of the bubble's bottom edge
+  const lines = [''];
+  str.split(' ').forEach(wd => { const t = (lines[lines.length - 1] + ' ' + wd).trim();
+    if (t.length <= 26) lines[lines.length - 1] = t; else lines.push(wd); });
+  const w = Math.max(...lines.map(l => l.length)) * 5 * sc - sc + 8, h = lines.length * 6 * sc - sc + 8, top = base - h;
+  const x = Math.max(4, Math.min(W - 4 - w, Math.round(cx - w / 2))), tx = Math.max(x + 8, Math.min(x + w - 8, Math.round(tailX)));
+  const box = (X, Y, B, H, c) => { rect(screen, X + 1, Y, B - 2, H, c); rect(screen, X, Y + 1, B, H - 2, c); };
+  box(x - 1, top - 1, w + 2, h + 2, INK);
+  for (let k = 0; k < 5; k++) rect(screen, tx - 4 + k, base - 1 + 2 * k, 9 - 2 * k, 2, INK);
+  box(x, top, w, h, '#fff');
+  for (let k = 0; k < 4; k++) rect(screen, tx - 3 + k, base - 1 + 2 * k, 7 - 2 * k, 2, '#fff');
+  lines.forEach((l, i) => words(screen, l, x + 4, top + 4 + i * 6 * sc, sc, INK));
+}
+function poly(g, pts, col) {
+  const ys = pts.map(p => p[1]);
+  for (let y = Math.min(...ys); y <= Math.max(...ys); y++) {
+    const cy = y + .5, hit = [];
+    pts.forEach(([x1, y1], i) => { const [x2, y2] = pts[(i + 1) % pts.length];
+      if ((y1 <= cy) !== (y2 <= cy)) hit.push(x1 + (cy - y1) / (y2 - y1) * (x2 - x1)); });
+    hit.sort((a, b) => a - b);
+    for (let i = 0; i < hit.length; i += 2) rect(g, hit[i], y, Math.round(hit[i + 1] - hit[i]), 1, col);
+  }
+}
+
+// ---------- cutscene: characters (all siblings share one colour) ----------
+const KS = [.5, .62, .74, .86, .98, 1.1];           // Crabbish is smallest, eldest brother biggest
+const crabCache = {};
+function crabSprite(i, pose, k) {
+  const key = i + pose + k;
+  if (crabCache[key]) return crabCache[key];
+  const R = v => Math.max(1, Math.round(v * k)), main = '#ff5a47', dark = '#d93a3a', light = '#ff9a7a';
+  const w = R(60) + 8, h = R(46) + 8, ax = w >> 1, ay = h - 4;
+  const asleep = pose === 'sleep', up = pose === 'wave', shock = pose === 'shock';
+  const step = pose === 'w0' ? 0 : pose === 'w1' ? 1 : -1, look = pose === 'lookL' ? -1 : pose === 'lookR' ? 1 : 0;
+  const c = sprite(w, h, g => {
+    const by = ay - R(12), sh = asleep ? R(4) : R(8), lift = up ? -R(7) : 0;
+    [-1, 1].forEach(s => {
+      for (let n = 0; n < 3; n++)
+        rect(g, ax + s * R(13 + n * 3) - 1, ay - R(6) - (step >= 0 && n % 2 === step ? R(2) : 0), Math.max(2, R(2)), R(6), dark);
+      rect(g, ax + s * R(17) - 1, by - R(10) + lift, Math.max(2, R(3)), R(9), dark);
+      oval(g, ax + s * R(19), by - R(10) + lift, R(6), R(5), main);
+      g.clearRect(ax + s * R(19) - Math.max(1, R(1)), by - R(16) + lift, Math.max(2, R(2)), R(6));
+      rect(g, ax + s * R(6) - 1, by - R(4) - sh, Math.max(2, R(3)), sh + R(2), main);
+    });
+    oval(g, ax, by, R(15), R(9), main);
+    oval(g, ax, by + R(7), R(11), R(3), dark);
+    rect(g, ax - R(9), by - R(5), R(7), Math.max(1, R(2)), light);
+    [-1, 1].forEach(s => {
+      const ex = ax + s * R(6), ey = by - R(4) - sh - R(3);
+      oval(g, ex, ey, R(4), R(4), '#fff');
+      if (asleep) { oval(g, ex, ey, R(4), R(4), main); rect(g, ex - R(3), ey, R(6), 1, INK); }
+      else rect(g, ex - 1 + look * Math.round(R(1.5)), ey, Math.max(2, R(3)), Math.max(2, R(3)), INK);
+      rect(g, ax + s * R(10) - 1, by + R(1), R(3), Math.max(1, R(2)), '#ff8fa0');
+    });
+    if (shock) oval(g, ax, by + R(3), R(3), R(3), INK); else rect(g, ax - R(4), by + R(2), R(8), 1, INK);
+  });
+  return crabCache[key] = { c, ax, ay };
+}
+function drawCrab(i, pose, x, y, k = KS[i]) {
+  const s = crabSprite(i, pose, k);
+  screen.drawImage(s.c, snap(x - s.ax), snap(y - s.ay));
+}
+function sleepZ(x, y, i) {                           // drawn into `work`, outlined later
+  [0, 1].forEach(n => words(work, 'Z', x + 10 * KS[i] + n * 8, y - 34 * KS[i] - 6 - n * 10 + Math.sin(now * 2 + n) * 2, n + 1, '#fff'));
+}
+
+// ---------- cutscene: the coral house ----------
+const BW = KS.map(k => Math.round(34 * k) + 10);     // bed widths, spaced with equal gaps
+const bedXs = (() => { let x = 8; return BW.map(w => { const c = Math.round(x + w / 2); x += w + 9; return c; }); })();
+const bedTop = i => 150 - (6 + Math.round(i * 1.6));
+const CC = ['#ff7f95', '#ff9a3c', '#ffd23f', '#b18cff', '#5ad0c0'], CORAL = '#d4566a';
+function frond(g, x, top, len, c) {                  // branching coral hanging from the ceiling
+  const parts = [[x, top, len, 8], [x - 7, top + Math.round(len * .4), Math.round(len * .55), 5], [x + 7, top + Math.round(len * .5), Math.round(len * .45), 5]];
+  parts.forEach(([px, py, l, w]) => { rect(g, px - (w >> 1) - 1, py, w + 2, l + 1, INK); oval(g, px, py + l, (w >> 1) + 1, (w >> 1) + 1, INK); });
+  parts.forEach(([px, py, l, w]) => { rect(g, px - (w >> 1), py, w, l, c); oval(g, px, py + l, w >> 1, w >> 1, c); rect(g, px - (w >> 1) + 1, py, 1, l, 'rgba(255,255,255,.35)'); });
+}
+function cluster(g, x, y) {                          // little knot of coral growing out of the wall
+  const p = [[0, 0, 6, CC[1]], [8, 3, 5, CC[3]], [-7, 4, 5, CC[2]], [2, -6, 4, CC[4]], [-1, 7, 4, CC[0]]];
+  p.forEach(([dx, dy, r]) => oval(g, x + dx, y + dy, r + 1, r + 1, INK));
+  p.forEach(([dx, dy, r, c]) => { oval(g, x + dx, y + dy, r, r, c); rect(g, x + dx - 1, y + dy - 2, 2, 1, 'rgba(255,255,255,.5)'); });
+}
+function cutOval(g, x, y, a, b) { g.globalCompositeOperation = 'destination-out'; oval(g, x, y, a, b, '#000'); g.globalCompositeOperation = 'source-over'; }
+function hole(g, cx, cy, rx, ry) {                   // window = lumpy hole in the coral (see-through)
+  const p = [[cx, cy, rx, ry], [cx + rx * .6, cy + ry * .3, rx * .6, ry * .7], [cx - rx * .55, cy - ry * .35, rx * .6, ry * .6]].map(a => a.map(Math.round));
+  p.forEach(([x, y, a, b]) => oval(g, x, y, a + 2, b + 2, INK));
+  p.forEach(([x, y, a, b]) => cutOval(g, x, y, a, b));
+}
+const roomImg = (function () {
+  const g = layer();
+  rect(g, 0, 0, W, H, '#f08a7e');
+  for (let r = 0; r < 5; r++) for (let x = 0; x < W; x += 2) rect(g, x, 44 + r * 22 + Math.round(Math.sin(x / 9 + r * 2) * 3), 2, 1, '#e5766f');
+  for (let i = 0; i < 60; i++) { const x = (i * 47) % 320, y = 32 + (i * 29) % 112; oval(g, x, y, 3, 2, ['#d9605e', '#e8795f', '#c9507a'][i % 3]); rect(g, x - 1, y - 2, 2, 1, '#f7a79b'); }
+  [[36, 54], [250, 50], [118, 112], [270, 118]].forEach(([x, y]) => cluster(g, x, y));
+  const bumps = Array.from({ length: 26 }, (_, i) => ({ x: i * 13 - 4, y: 16 + (i * 7) % 9, r: 8 + (i * 5) % 5, c: [CORAL, '#e8795f', '#a85fb8', '#e0a040', '#ff7f95'][i % 5] }));
+  bumps.forEach(b => oval(g, b.x, b.y + 2, b.r + 2, 9, INK));
+  bumps.forEach(b => oval(g, b.x, b.y, b.r, 8, b.c));
+  rect(g, 0, 0, W, 18, '#c9506b');
+  for (let x = 0; x < W; x += 2) { rect(g, x, 5 + Math.round(Math.sin(x / 6) * 2), 2, 1, '#b53f5d'); rect(g, x, 12 + Math.round(Math.sin(x / 7 + 2) * 2), 2, 1, '#d96a84'); }
+  for (let i = 0; i < 40; i++) rect(g, (i * 29) % 320, 2 + (i * 11) % 14, 2, 2, '#ff9aa8');
+  frond(g, 78, 20, 22, CC[1]); frond(g, 176, 20, 30, CC[3]); frond(g, 238, 20, 18, CC[2]); frond(g, 20, 20, 14, CC[4]);
+  rect(g, 0, 148, W, 32, INK); rect(g, 0, 150, W, 30, '#e9bf68');
+  for (let i = 0; i < 30; i++) rect(g, (i * 31) % 320, 156 + (i * 11) % 20, 3, 2, i % 2 ? '#d9a54e' : '#f6dc96');
+  hole(g, 84, 70, 16, 12); hole(g, 196, 66, 18, 13); hole(g, 140, 50, 6, 5);
+  for (let y = 66; y < 150; y += 12) oval(g, 281, y, 7, 8, INK);
+  for (let y = 66; y < 150; y += 12) oval(g, 281, y, 6, 7, CC[(y / 12 | 0) % 5]);
+  rect(g, 282, 60, 38, 90, INK); oval(g, 301, 60, 19, 16, INK);
+  g.clearRect(284, 62, 36, 88); cutOval(g, 302, 62, 17, 14);
+  return g.canvas;
+})();
+const bedsImg = (function () {                       // beds are little sand dunes
+  const g = layer(), o = layer();
+  for (let i = 0; i < 6; i++) {
+    const w = BW[i], h = 6 + Math.round(i * 1.6), x = bedXs[i] - (w >> 1), top = 150 - h, ry = h + 3;
+    oval(g, bedXs[i], top + ry, w >> 1, ry, '#f6dc96'); rect(g, x + 6, top, w - 12, 4, '#f6dc96');
+    for (let d = 0; d < w / 5; d++) rect(g, x + 5 + (d * 13) % (w - 10), top + 3 + (d * 5) % h, 2, 1, '#d9b46a');
+    rect(g, x + 6, top + h, w - 12, 1, '#e6c27a');
+  }
+  g.clearRect(0, 157, W, H);                         // dunes sit flat on the floor
+  outlined(o, g); return o.canvas;
+})();
+
+// ---------- cutscene: the reef, whale and tracks ----------
+function coral(g, x, y, h, c) {
+  rect(g, x - 3, y - h, 6, h, c); oval(g, x, y - h, 4, 4, c);
+  [-1, 1].forEach(s => { rect(g, Math.min(x, x + s * 8), y - h * .45, 8, 4, c); rect(g, x + s * 8 - 2, y - h * .8, 5, h * .4, c); oval(g, x + s * 8, y - h * .8, 3, 3, c); });
+}
+const reef = sprite(W, H, g => [[20,'#ff7f95',44],[58,'#ff9a3c',30],[96,'#b18cff',38],[170,'#ff7f95',26],[215,'#ff9a3c',48],[262,'#b18cff',32],[300,'#ff7f95',40]]
+  .forEach(([x, c, h]) => coral(g, x, 170, h, c)));
+const reefFar = sprite(W, H, g => { for (let x = 6; x < W; x += 24) coral(g, x + (x * 7) % 11, 158, 12 + (x * 5) % 12, ['#6aa9d8','#7a8fd8','#5ab8b0','#8a9fe0'][(x / 24 | 0) % 4]); });
+const pearlImg = sprite(12, 12, g => { oval(g, 6, 6, 4, 4, '#fdeaf5'); rect(g, 4, 4, 2, 2, '#fff'); });
+const tracks = sprite(400, H, g => {                 // two tail-shaped prints in the sand
+  [140, 244].forEach(x0 => { for (let i = 0; i < 36; i++) {
+    const half = Math.round(2 + i * .14), cx = x0 + (35 - i);
+    rect(g, cx, 172 - half, 1, half * 2, '#b87832');
+    if (i > 27) { const n = Math.round((i - 27) * .8); g.clearRect(cx, 172 - n, 1, n * 2); }
+  } });
+});
+const whale = sprite(300, 140, g => {
+  const B = '#5f86d6';
+  for (let i = 0; i < 30; i++) {                     // forked tail, like the title-screen fish
+    const cy = Math.round(64 - i * .7), hh = Math.round(3 + i * .45), x = 62 - i;
+    rect(g, x, cy - hh, 1, hh * 2, B);
+    if (i > 20) { const n = Math.round((i - 20) * .95); g.clearRect(x, cy - n, 1, n * 2); }
+  }
+  rect(g, 149, 18, 3, 12, '#bfe8ff'); oval(g, 150, 16, 5, 3, '#bfe8ff'); oval(g, 141, 20, 2, 2, '#bfe8ff'); oval(g, 159, 20, 2, 2, '#bfe8ff');
+  oval(g, 150, 72, 100, 40, B);
+  oval(g, 150, 96, 88, 15, '#cfe3ff');
+  oval(g, 160, 99, 16, 5, '#4a6fc0');
+  poly(g, [[188, 78], [246, 56], [252, 88], [232, 100]], '#7a1e3c');     // open mouth, hinged at the cheek
+  oval(g, 222, 95, 11, 3, '#ff7a95');
+  for (let x = 200; x <= 240; x += 9) rect(g, x, Math.round(78 - (x - 188) * .379) + 1, 3, 3, '#fff');
+  for (let x = 200; x <= 226; x += 9) rect(g, x, Math.round(78 + (x - 188) * .5) - 3, 3, 3, '#fff');
+  oval(g, 204, 52, 6, 6, '#fff'); rect(g, 205, 52, 3, 4, INK); rect(g, 206, 52, 1, 1, '#fff');
+  oval(g, 194, 68, 5, 3, '#ff8fa0');
+});
+const fish2 = [{ x: 70, y: 56, speed: 22, col: '#ff9a3c', dir: -1 }, { x: 200, y: 34, speed: 30, col: '#5fd45c', dir: 1 }, { x: 300, y: 120, speed: 16, col: '#ff7ac8', dir: -1 }];
+fish2.forEach(f => f.frames = [0, 1].map(tail => sprite(40, 24, g => {
+  const d = f.dir, x = 20, y = 12;
+  for (let i = 0; i < 6; i++) rect(g, x - d * (9 + i), y - i - tail, 1, i * 2 + 1 + tail * 2, f.col);
+  oval(g, x, y, 10, 6, f.col); oval(g, x + d, y + 3, 6, 2, '#fff1c9'); oval(g, x + d * 5, y - 2, 2, 2, '#fff');
+  rect(g, x + d * 5 + (d > 0 ? 0 : -1), y - 2, 2, 2, INK);
+})));
+const lerp = (a, b, u) => a + (b - a) * u;
+const drawRoom = () => { sea(now * .5); screen.drawImage(roomImg, 0, 0); screen.drawImage(bedsImg, 0, 0); };
+const sea = (t, light) => {                        // lively reef: fish, kelp, corals, sand
+  background(t, light);
+  fish.concat(fish2).forEach(f => drawFish(f, t));
+  screen.drawImage(reefFar, 0, 0);
+  weeds.forEach(w => drawWeed(w, t));
+  screen.drawImage(reef, 0, 0); screen.drawImage(floor, 0, 0);
+  if (light) for (let x = 0; x < W; x += 2) rect(screen, x, 1 + Math.sin(x / 7 + t * 6) * 1.5, 2, 2, 'rgba(255,255,255,.8)');   // sea surface
+};
+const walkPose = lt => Math.floor(lt * 6) % 2 ? 'w1' : 'w0';
+const say = (str, x, y, k, sc) => bubble(str, x, y - 34 * k - 8, x, sc);
+
+// ---------- cutscene: the four scenes ----------
+function roomOne(lt) {                               // brothers wake up and head outside
+  drawRoom(); work.clearRect(0, 0, W, H);
+  const wake = [0, 5.9, 5.6, 5.3, 5.0, 2.5];
+  for (let i = 0; i <= 5; i++) {
+    let x = bedXs[i], y = bedTop(i), pose = 'sleep';
+    if (i > 0 && lt >= wake[i]) {
+      const hop = wake[i] + (i === 5 ? 3.1 : .5), go = hop + .4;
+      pose = lt < wake[i] + (i === 5 ? .9 : .4) ? 'wave' : 'awake';
+      if (lt >= hop && lt < go) { const u = (lt - hop) / .4; y = lerp(y, 160, u) - 12 * Math.sin(Math.PI * u); }
+      else if (lt >= go) { x += 60 * (lt - go); y = 160 - Math.abs(Math.sin(lt * 12)) * 2; pose = walkPose(lt); }
+    } else sleepZ(x, y, i);
+    drawCrab(i, pose, x, y);
+  }
+  outlined(screen, work);
+  if (lt >= 3.3 && lt < 5.5) say("LET'S GO PLAY OUTSIDE!", bedXs[5], bedTop(5), KS[5]);
+}
+const Z = .78, PXY = [0, [58, 166], [104, 172], [152, 165], [200, 173], [246, 168]], ORDER = [3, 1, 5, 2, 4], SEQ = [5, 3, 4, 2, 1, 3];
+const PK = [0, .54, KS[2] * Z, KS[3] * Z, KS[4] * Z, KS[5] * Z];     // leftmost brother a bit bigger, still smallest of the five
+const claw = i => [PXY[i][0], PXY[i][1] - 30 * PK[i]], kq = k => Math.round(k * 25) / 25;
+function outdoorPlay(lt) {                           // pearl game near the surface, then the whale
+  sea(lt * .5, true);
+  const mx = lt < 5 ? -999 : -80 + 120 * (lt - 5), n = Math.floor((lt - .6) / .85), u = ((lt - .6) / .85) % 1;
+  let pearl = claw(5), catcher = -1;
+  if (lt >= .6) {
+    if (n < 5) { const a = claw(SEQ[n]), b = claw(SEQ[n + 1]); pearl = [lerp(a[0], b[0], u), lerp(a[1], b[1], u) - 30 * Math.sin(Math.PI * u)]; if (u > .65) catcher = SEQ[n + 1]; }
+    else pearl = [PXY[SEQ[5]][0] + 14, PXY[SEQ[5]][1] - 2];
+  }
+  const swept = [];
+  ORDER.forEach(i => {
+    const [cx, cy] = PXY[i], p = (lt - (5 + (cx + 30) / 120)) / .45;          // sucked in once the mouth is ~50px away
+    if (p > 0) { swept.push([i, Math.min(1, p)]); return; }
+    const scared = mx > cx - 150, hop = scared ? 0 : Math.max(0, Math.sin(lt * 3 + i * 2.1) - .75) * 10;
+    drawCrab(i, i === catcher ? 'wave' : scared ? 'shock' : pearl[0] < cx ? 'lookL' : 'lookR', cx, cy - hop, kq(PK[i]));
+  });
+  screen.drawImage(pearlImg, snap(pearl[0] - 6), snap(pearl[1] - 6));
+  if (lt >= 4.9 && mx < 560) {
+    const wy = 78 + Math.sin(lt * 3) * 2;
+    screen.drawImage(whale, snap(mx - 222), snap(wy));
+    swept.forEach(([i, p]) => {                      // each crab swoops in an arc into the mouth, shrinking as it goes
+      const [cx, cy] = PXY[i], e = p * p * (3 - 2 * p);
+      drawCrab(i, 'shock', lerp(cx, mx - 12 + (i - 1) * 6, e), lerp(cy, wy + 96 + Math.sin(lt * 9 + i), e) - 14 * Math.sin(Math.PI * p), kq(lerp(PK[i], .3, e)));
+    });
+  }
+}
+function roomTwo(lt) {                               // Crabbish wakes up alone
+  drawRoom(); work.clearRect(0, 0, W, H);
+  let x = bedXs[0], y = bedTop(0);
+  let pose = lt < 1.5 ? 'sleep' : lt < 2.4 ? 'wave' : lt < 2.9 ? 'lookL' : lt < 3.4 ? 'lookR' : 'shock';
+  if (lt < 1.5) sleepZ(x, y, 0);
+  if (lt >= 6.9 && lt < 7.3) { const u = (lt - 6.9) / .4; y = lerp(y, 160, u) - 12 * Math.sin(Math.PI * u); pose = 'awake'; }
+  else if (lt >= 7.3) { x += 90 * (lt - 7.3); y = 160 - Math.abs(Math.sin(lt * 12)) * 2; pose = walkPose(lt); }
+  drawCrab(0, pose, x, y);
+  outlined(screen, work);
+  if (lt >= 3.5 && lt < 6.7) say('OH NO! WHERE IS EVERYONE?', x, y, KS[0], 1.5);
+}
+function outdoorTracks(lt) {                         // he finds the whale tracks and follows them
+  sea(lt * .5); screen.drawImage(tracks, 0, 0);
+  const walking = lt < 3.25 || lt >= 8.6;
+  const x = lt < 3.25 ? -30 + 40 * lt : lt < 8.6 ? 100 : 100 + 60 * (lt - 8.6);
+  drawCrab(0, walking ? walkPose(lt) : lt < 4.2 ? 'shock' : 'lookR', x, 172 - (walking ? Math.abs(Math.sin(lt * 12)) * 2 : 0));
+  if (lt >= 3.6 && lt < 8.4) say('WHAT ARE THESE TRACKS? MAYBE THIS IS WHERE EVERYONE WENT!', x, 172, KS[0], 1.5);
+}
+
+const BOUNDS = [0, 12, 23, 34, 47], SCENES = [roomOne, outdoorPlay, roomTwo, outdoorTracks];
+const skip = document.getElementById('skip'), replay = document.getElementById('replay');
+function startCutscene() { scene = 'cutscene'; cs0 = performance.now(); button.style.display = 'none'; replay.style.display = 'none'; skip.style.display = 'block'; }
+function endCutscene() {
+  writeSave({ seenIntro: true }); seen = true; scene = 'title';
+  skip.style.display = 'none'; button.style.display = ''; replay.style.display = '';
+  // later: start the first level here
+}
+function drawCutscene(T) {
+  now = T;
+  if (T >= BOUNDS[4]) return endCutscene();
+  const s = T < BOUNDS[1] ? 0 : T < BOUNDS[2] ? 1 : T < BOUNDS[3] ? 2 : 3;
+  SCENES[s](T - BOUNDS[s]);
+  const a = Math.max(...BOUNDS.map(b => 1 - Math.abs(T - b) / .5));   // fade in/out at each cut
+  if (a > 0) { screen.fillStyle = 'rgba(0,0,0,' + Math.min(1, a) + ')'; screen.fillRect(0, 0, W, H); }
+}
+skip.onclick = endCutscene;
+replay.onclick = startCutscene;
+addEventListener('keydown', e => {
+  if (scene === 'cutscene' && (e.key === 'Escape' || e.key === 'Enter')) endCutscene();
+  if (scene === 'title' && e.key === 'r') { seen = false; writeSave({ seenIntro: false }); }   // test: replay the intro
+});
+
 // ---------- main loop ----------
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function frame(ms) {
+  if (scene === 'cutscene') { drawCutscene((ms - cs0) / 1000); return requestAnimationFrame(frame); }
   const t = calm ? 0 : ms / 1000;
   background(t);
 
