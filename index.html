@@ -2,9 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Crabbish</title>
+<meta name="claude:search" content="Crabbish is a pixel-art crab game with an underwater title screen and an animated intro cutscene. Press Play to watch a little crab wake up to find his brothers gone and follow the tracks of a whale.">
 <style>
+  :root { box-sizing: border-box; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
+  html { height: 100%; }
   html, body { margin: 0; height: 100%; background: #0d2b52; overflow: hidden; }
   body { display: grid; place-items: center; }
   #stage { position: relative; width: min(100vw, 177.78vh); aspect-ratio: 16 / 9; }
@@ -193,7 +196,8 @@ weeds.forEach(w => w.frames = Array.from({ length: 32 }, (_, n) => sprite(32, 64
   }
 })));
 function drawFish(f, t) {
-  const x = wrap(f.x + (f.dir < 0 ? -f.speed : f.speed - 12) * t);
+  const speed = scene === 'map' && f.col === '#7be06b' ? 34 : f.speed;   // green fish only swims along on the world maps
+  const x = wrap(f.x + (f.dir < 0 ? -speed : speed - 12) * t);
   const y = f.y + Math.sin(t * 2 + f.x) * 3;
   screen.drawImage(f.frames[Math.sin(t * 9 + f.x) > 0 ? 1 : 0], snap(x - 20), snap(y - 12));
 }
@@ -242,7 +246,7 @@ button.onpointerenter = button.onfocus = () => hover = true;
 button.onpointerleave = button.onblur = () => hover = down = false;
 button.onpointerdown = () => down = true;
 button.onpointerup = button.onpointercancel = () => down = false;
-button.onclick = () => { if (!seen) startCutscene(); else { /* start the game here later */ } };
+button.onclick = () => { if (!seen) startCutscene(); else showMap(); };
 
 function drawButton() {
   work.clearRect(0, 0, W, H);
@@ -412,11 +416,12 @@ function twig(g, x, y, len, ang, t, d, p, seed) {                    // staghorn
   const x1 = x + Math.sin(ang) * len, y1 = y - Math.cos(ang) * len, v = Math.sin(seed * 12.9 + d * 3.1);
   stroke(g, x, y, x1, y1, t, Math.max(2, t - 1), p.m);
   stroke(g, x - 1, y, x1 - 1, y1, 1, 1, p.l);
-  if (d === 0) { oval(g, Math.round(x1), Math.round(y1), 2, 2, p.m); rect(g, Math.round(x1) - 1, Math.round(y1) - 1, 1, 1, p.l); return; }
+  if (d === 0) { oval(g, Math.round(x1), Math.round(y1), 2, 2, p.m); if (speckles) rect(g, Math.round(x1) - 1, Math.round(y1) - 1, 1, 1, p.l); return; }
   twig(g, x1, y1, len * .76, ang - .55 - v * .15, t - 1, d - 1, p, seed + 1);
   twig(g, x1, y1, len * .72, ang + .5 + v * .15, t - 1, d - 1, p, seed + 2);
   if (d === 3) twig(g, x1, y1, len * .62, ang + v * .2, t - 1, d - 1, p, seed + 3);
 }
+let speckles = true;               // the little light dots on coral (off for the level map)
 const SHAPES = {                                                      // each is drawn standing on (ax, ay)
   branch(g, ax, ay, h, p) { twig(g, ax, ay, h * .34, 0, 5, 3, p, h); },
   dome(g, ax, ay, r, p) {                                             // brain coral
@@ -438,7 +443,7 @@ const SHAPES = {                                                      // each is
     rect(g, ax - 2, cy, 4, ay - cy, p.d);
     oval(g, ax, cy, rx, ry, p.m);
     [-62, -38, -14, 14, 38, 62].forEach(a => { const r = a * Math.PI / 180; stroke(g, ax, cy + ry * .5, ax + Math.sin(r) * rx * .92, cy - Math.cos(r) * ry * .92, 1, 1, p.d); });
-    for (let i = -rx + 3; i < rx - 2; i += 3) rect(g, ax + i, cy - Math.round(Math.sqrt(1 - (i / rx) ** 2) * ry) + 1, 2, 1, p.l);
+    if (speckles) for (let i = -rx + 3; i < rx - 2; i += 3) rect(g, ax + i, cy - Math.round(Math.sqrt(1 - (i / rx) ** 2) * ry) + 1, 2, 1, p.l);
   },
   rock(g, ax, ay, r, p) {
     oval(g, ax, ay, r, Math.round(r * .6), p.m);
@@ -683,10 +688,166 @@ const BOUNDS = [0, 12, 23, 34, 47], SCENES = [roomOne, outdoorPlay, roomTwo, out
 const skip = document.getElementById('skip'), replay = document.getElementById('replay');
 function startCutscene() { scene = 'cutscene'; cs0 = performance.now(); button.style.display = 'none'; replay.style.display = 'none'; skip.style.display = 'block'; }
 function endCutscene() {
-  writeSave({ seenIntro: true }); seen = true; scene = 'title';
-  skip.style.display = 'none'; button.style.display = ''; replay.style.display = '';
-  // later: start the first level here
+  writeSave({ seenIntro: true }); seen = true;
+  showMap();
 }
+
+// ---------- World 1 level select ----------
+Object.assign(GL, { F:'11111000111010001000', '-':'00000000111100000000',
+  '0':'01101001100110010110', '1':'00100110001000100111', '2':'11100001011010001111', '3':'11100001011000011110',
+  '4':'10011001111100010001', '5':'11111000111000011110', '6':'01111000111010010110', '7':'11110001001001000100',
+  '8':'01101001011010010110', '9':'01101001011100011110' });
+// a winding trail from left (level 1) to right (level 10, next to the arrow)
+const LEVELS = [100,84,68,56,68,86,100,82,66,56].map((y, i) => ({ x: 28 + i * 27, y: y - 3, w: 20, h: 18 }));
+const ARROW = { x: 292, y: 70, w: 28, h: 52 };
+let world = 1;
+const BACK = { x: 6, y: 162, w: 36, h: 14 };
+let soon = 0;
+function showMap() {
+  scene = 'map'; slide = null; world = 1; soon = 0; hover = down = false;
+  skip.style.display = 'none'; button.style.display = 'none'; replay.style.display = 'none';
+}
+function tile(b, col, shine) {
+  rect(screen, b.x - 1, b.y - 1, b.w + 2, b.h + 4, INK);
+  rect(screen, b.x, b.y, b.w, b.h, col);
+  rect(screen, b.x + 2, b.y + 1, b.w - 4, 2, shine);
+}
+function label(str, cx, y, sc, col) {
+  const x = Math.round(cx - (str.length * 5 - 1) * sc / 2);
+  words(screen, str, x + 1, y + 1, sc, INK);
+  words(screen, str, x, y, sc, col);
+}
+const extraCoral = layer();            // the whole map reef, drawn without dots
+speckles = false;
+CLUMPS.filter((c, i) => i % 2 === 0).forEach(([x, back]) => { stamp(extraCoral, x, 169, 'rock', '#6f88b8', 13); stamp(extraCoral, x, 168, ...back); });
+[[70,'dome','#ffb347',12],[252,'fan','#5ad0c0',24],[24,'dome','#ff7f95',12],[164,'branch','#ff7f95',28],[310,'tube','#b18cff',22]].forEach(([x, kind, col, s]) => stamp(extraCoral, x, 168, kind, col, s));
+function coralScene(t) {
+  background(t);
+  screen.drawImage(reefFar, 0, 0);
+  [kelp[0], kelp[7]].forEach(k => screen.drawImage(k.frames[Math.floor(t * 8) % KELP_N], k.x - 24, 89));
+  screen.drawImage(extraCoral.canvas, 0, 0);
+  screen.drawImage(floor, 0, 0);            // sand last, so every coral is planted in it
+  fish.concat(fish2).forEach(f => drawFish(f, t));
+}
+// four kinds of kelp: 0 giant (leafy), 1 ribbon (wide), 2 bull (bulb on top), 3 feather
+function kelpPlant(x, h, kind, col, t) {
+  const sx = i => x + Math.sin(t * 1.6 + x + i * .07) * (i / h) * 7;
+  for (let i = 0; i < h; i += 2) {
+    const px = sx(i), y = 168 - i;
+    if (kind === 1) { const wd = 5 + Math.round(Math.sin(i * .2 - t * 2) * 2); rect(screen, px - wd / 2, y, wd, 3, col); continue; }
+    rect(screen, px, y, kind === 2 ? 2 : 3, 3, col);
+    if (kind === 0 && i % 10 === 4) oval(screen, Math.round(px) + (i % 20 === 4 ? 7 : -5), y - 2, 5, 2, col);
+    if (kind === 3 && i % 6 === 2) for (let k = 1; k < 7; k++) { rect(screen, px - k, y - k / 2, 1, 2, col); rect(screen, px + 2 + k, y - k / 2, 1, 2, col); }
+  }
+  if (kind === 2) {
+    const px = Math.round(sx(h)), y = 168 - h;
+    for (let k = 0; k < 20; k++) [-1, 1].forEach(s => rect(screen, px + s * k, y - 4 + Math.sin(k * .3 + t * 2) * 2 + k / 3, 2, 2, col));
+    oval(screen, px, y, 4, 5, '#c9a83a');
+  }
+}
+function kelpScene(t) {
+  const water = screen.createLinearGradient(0, 0, 0, H);
+  water.addColorStop(0, '#2b7f8c'); water.addColorStop(1, '#0b2338');
+  screen.fillStyle = water; screen.fillRect(0, 0, W, H);
+  for (let i = 0; i < 22; i++) kelpPlant(i * 15 + 4, 90 + (i * 37) % 75, i % 4, '#1c5258', t * .7);
+  fish.concat(fish2).forEach(f => drawFish(f, t));
+  [12,38,57,84,112,135,163,190,214,241,262,288,309].forEach((x, i) =>
+    kelpPlant(x, 34 + (i * 41) % 66, (i + 1) % 4, ['#2f7d3f','#6b8f2a','#8a7a2c','#238066'][(i + 1) % 4], t));
+  rect(screen, 0, 166, W, 14, '#6e6a4a');
+  for (let i = 0; i < 40; i++) rect(screen, i * 8 + 2, 170 + (i * 7) % 8, 3, 2, '#8d8760');
+}
+let slide = null;                          // the panel switch in progress
+function drawSlide(t) {
+  if (!slide) return drawMap(t);
+  const u = Math.min(1, (performance.now() - slide.start) / 700), e = u * u * (3 - 2 * u);
+  const next = world, dir = next === 2 ? 1 : -1;
+  [[slide.from, -dir * e * W], [next, dir * (1 - e) * W]].forEach(([w, off]) => {
+    world = w; screen.save(); screen.translate(snap(off), 0);
+    screen.beginPath(); screen.rect(0, 0, W, H); screen.clip();
+    drawMap(t); screen.restore();
+  });
+  world = next;
+  if (u >= 1) slide = null;
+}
+// world titles built the same way as the CRABBISH game title, a bit smaller
+Object.assign(BIG, {
+  O:'7,0 18,1 25,8 24,25 18,32 6,31 0,24 1,7|10,9 15,9 15,23 10,23',
+  L:'0,0 11,0 11,22 24,21 25,32 0,32',
+  E:'0,0 23,0 22,9 11,9 11,12 20,12 20,20 11,20 11,23 24,22 25,32 0,32',
+  F:'0,0 24,0 23,9 11,9 11,13 21,13 21,22 11,22 11,32 0,32',
+  K:'0,0 11,0 11,11 15,0 25,0 19,15 25,32 15,32 11,21 11,32 0,32',
+  T:'0,0 25,1 24,10 18,10 18,32 7,32 7,10 1,10',
+  P:'0,0 19,0 25,6 25,16 19,22 11,22 11,32 0,32|10,8 15,9 15,14 10,14'
+});
+const titleCache = {};
+function worldTitle(w, t) {          // same font, rim and bob as the CRABBISH title, a bit smaller
+  if (!titleCache[w]) {
+    const [str, top, bottom] = w === 1 ? ['CORAL REEFS', '#ff9ccb', '#d63f86'] : ['KELP FORESTS', '#c9f57c', '#4c9a34'];
+    const adv = ch => ch === ' ' ? 12 : ch === 'I' ? 15 : 26;
+    const all = layer(), done = layer(), lift = [1, 3, 0, 2, 1, 0, 3, 1];
+    let x = Math.round((W - [...str].reduce((s, ch) => s + adv(ch), -1)) / 2);
+    [...str].forEach((ch, n) => {
+      if (ch !== ' ') {
+        const face = layer(), edge = layer(), thick = layer();
+        blockLetter(face, BIG[ch], x, 8 + lift[n % 8], bottom);
+        blockLetter(edge, BIG[ch], x, 4 + lift[n % 8], top);
+        face.globalCompositeOperation = 'source-atop';
+        face.drawImage(edge.canvas, 0, 0);
+        outlined(thick, face);
+        outlined(all, thick);
+      }
+      x += adv(ch);
+    });
+    outlined(done, all, 0, 0, '#ffffff');
+    titleCache[w] = done.canvas;
+  }
+  screen.drawImage(titleCache[w], 40, snap(6 + Math.sin(t * 2) * 2), W * .75, H * .75);   // three-quarter size
+}
+function drawMap(t) {
+  if (world === 1) coralScene(t); else kelpScene(t);
+  worldTitle(world, t);
+  if (world === 2) label('IN TESTING - WILL BE CHANGED', 160, 153, 1, '#ffffff');
+  LEVELS.slice(1).forEach((b, i) => {          // dotted trail between stops
+    const a = LEVELS[i];
+    for (let k = 1; k < 6; k++) { const u = k / 6; rect(screen, a.x + 9 + (b.x - a.x) * u, a.y + 8 + (b.y - a.y) * u, 3, 3, '#fff1c9'); }
+  });
+  LEVELS.forEach((b, i) => {
+    const open = world === 1 && i === 0, cx = b.x + 10, cy = b.y + 8;
+    // coral: pink / purple flower-like polyps. kelp: green / gold leafy medallions.
+    const [main, shine] = (world === 1 ? [['#ff6fa8', '#ffc0da'], ['#a866e8', '#d9b8ff']] : [['#4fae4a', '#b5e77a'], ['#d9a22b', '#ffe08a']])[i % 2];
+    const bumps = world === 1 ? 8 : 6;
+    const petals = (r, col) => {
+      for (let k = 0; k < bumps; k++) { const a = k / bumps * Math.PI * 2; oval(screen, Math.round(cx + Math.cos(a) * 8), Math.round(cy + Math.sin(a) * 8), r, r, col); }
+    };
+    if (open) oval(screen, cx, cy, 15 + Math.round(Math.sin(t * 5)), 15 + Math.round(Math.sin(t * 5)), 'rgba(255,255,255,.4)');
+    petals(4, INK); petals(3, main);
+    oval(screen, cx, cy, 9, 9, main);
+    oval(screen, cx, cy, 7, 7, shine); oval(screen, cx, cy + 1, 7, 6, main);
+    label(String(i + 1), cx, cy - 4, 2, '#ffffff');
+  });
+  const left = world === 2;                    // right arrow to world 2, left arrow back
+  const ax = left ? W - ARROW.x - ARROW.w : ARROW.x;
+  const nudge = Math.round(Math.abs(Math.sin(t * 4)) * 4);    // bounces toward the next world
+  const tip = left ? 7 - nudge : W - 8 + nudge;
+  [[-3, 16, 4, INK], [-2, 15, 2, '#ffffff'], [1, 12, -1, INK], [2, 11, -2, '#ffb12e']].forEach(([from, to, pad, col]) => {
+    for (let k = from; k <= to; k++) {
+      const half = Math.max(0, k + pad);
+      rect(screen, left ? tip + k : tip - k, 95 - half, 1, half * 2 + 1, col);
+    }
+  });
+  tile(BACK, '#ffffff', '#ffffff');
+  words(screen, 'BACK', BACK.x + 9, BACK.y + 5, 1, INK);
+  if (performance.now() < soon) label('COMING SOON!', 160, 130, 2, '#ffffff');
+}
+document.getElementById('game').addEventListener('click', e => {
+  if (scene !== 'map' || slide) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+  const inside = b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+  if (inside(BACK)) { scene = 'title'; button.style.display = ''; replay.style.display = ''; }
+  else if (inside(world === 1 ? ARROW : { ...ARROW, x: W - ARROW.x - ARROW.w })) { slide = calm ? null : { from: world, start: performance.now() }; world = 3 - world; soon = 0; }
+  else if (world === 1 && inside(LEVELS[0])) startLevel();
+});
 function drawCutscene(T) {
   now = T;
   if (T >= BOUNDS[4]) return endCutscene();
@@ -706,11 +867,196 @@ addEventListener('keydown', e => {
   if (scene === 'title' && e.key === 'r') { seen = false; writeSave({ seenIntro: false }); }   // test: replay the intro
 });
 
+// ---------- level 1: Dadish-style run to the finish flag ----------
+GL.J = '00110001000110010110';
+const TS = 16;                                    // one terrain block
+// column heights in blocks (0 = pit), written section by section
+const COLS = ['2222222222','3333','222222','00','2222','3344','00','4433','222222','00','22222222','333','000',
+  '222222222222','33','444','55','000','4444444444'].join('').split('').map(Number);
+const LEN = COLS.length * TS, GOAL = LEN - 40, CHECK = 46 * TS;
+const URCHINS = [24, 39, 63, 66].map(c => ({ x: c * TS + 8, y: H - COLS[c] * TS }));
+const urchinImg = sprite(36, 30, g => {
+  for (let k = -5; k <= 5; k++) {
+    const a = k * .34, len = k % 2 ? 11 : 14;
+    stroke(g, 18, 22, 18 + Math.sin(a) * len, 22 - Math.cos(a) * len, 3, 1, k % 2 ? '#8e2fb0' : '#e0338a');
+  }
+  oval(g, 18, 22, 10, 6, '#c22f9e'); oval(g, 17, 20, 7, 3, '#e95cbd'); rect(g, 12, 18, 3, 1, '#ffd0ee');
+  [14, 22].forEach(x => { oval(g, x, 22, 2, 2, '#fff'); rect(g, x - 1, 22, 2, 2, INK); });
+});
+// scenery is painted once: reef behind, sand like the intro, then small coral on top
+const terrain = layer(LEN, H);
+const rnd = i => ((Math.sin(i * 127.1) * 43758.5) % 1 + 1) % 1;
+const solidAt = c => !!COLS[c];
+speckles = false;
+for (let c = 1, i = 0; c < COLS.length - 2; c += 3, i++) {       // the intro's coral clumps, rooted behind the sand
+  if (!COLS[c] || [c - 1, c + 1, c + 2].some(n => COLS[n] !== COLS[c]) || URCHINS.some(u => Math.abs(u.x - c * TS - 8) < 24)) continue;
+  const [, back, front] = CLUMPS[i % CLUMPS.length], x = c * TS + 8, y = H - COLS[c] * TS + 5;
+  stamp(terrain, x, y + 2, 'rock', '#7a92c0', 11);
+  stamp(terrain, x - 3, y, back[0], back[1], Math.round(back[2] * .8));
+  stamp(terrain, x + 10, y + 2, front[0], front[1], Math.round(front[2] * .75));
+}
+COLS.forEach((h, c) => {
+  const x0 = c * TS;
+  if (!h) {                                                      // pit: sandy floor full of sharp coral
+    rect(terrain, x0, 152, TS, 28, 'rgba(10,30,70,.35)');
+    rect(terrain, x0, 173, TS, 7, '#d9a54e');
+    [[0, 17], [5, 23], [10, 15]].forEach(([dx, tall], k) => {
+      const x = x0 + dx, col = ['#ff4f7b', '#b14fe0', '#ff8a3c'][(c + k) % 3];
+      poly(terrain, [[x - 1, 176], [x + 3, 175 - tall - 2], [x + 8, 176]], INK);
+      poly(terrain, [[x + 1, 175], [x + 3, 176 - tall], [x + 6, 175]], col);
+      rect(terrain, x + 3, 178 - tall, 1, 6, '#ffffff');
+    });
+    return;
+  }
+  const top = H - h * TS;
+  for (let x = x0; x < x0 + TS; x++) {                           // same colours and dunes as the intro floor
+    const lip = top - Math.round(Math.abs(Math.sin(x * Math.PI / 25)) * 2);
+    rect(terrain, x, lip - 1, 1, 1, INK);
+    rect(terrain, x, lip, 1, H - lip, '#f2c96d');
+    rect(terrain, x, lip, 1, 2, '#ffe6a3');
+  }
+  for (let k = 0; k < h * 3; k++) {
+    const px = x0 + Math.floor(rnd(c * 31 + k) * 13), py = top + 5 + Math.floor(rnd(c * 17 + k * 5) * (h * TS - 8));
+    rect(terrain, px, py, 3, 2, k % 2 ? '#d99a4e' : '#ffe6a3');
+  }
+  if (!solidAt(c - 1)) rect(terrain, x0, top - 2, 1, h * TS + 2, INK);
+  if (!solidAt(c + 1)) rect(terrain, x0 + TS - 1, top - 2, 1, h * TS + 2, INK);
+});
+terrain.globalCompositeOperation = 'source-atop';                 // sand gets darker with depth
+[[158, .08], [166, .1], [174, .12]].forEach(([y, a]) => rect(terrain, 0, y, LEN, H - y, 'rgba(120,60,20,' + a + ')'));
+terrain.globalCompositeOperation = 'source-over';
+for (let c = 0; c < COLS.length; c++) if (COLS[c] && rnd(c + 50) > .5)             // seagrass tufts
+  [-4, 0, 4].forEach((d, k) => stroke(terrain, c * TS + 8 + d, H - COLS[c] * TS - 1, c * TS + 8 + d * 1.8, H - COLS[c] * TS - 7 - k % 2 * 4, 2, 1, k % 2 ? '#7cc943' : '#2fae62'));
+for (let c = 2, i = 0; c < COLS.length - 1; c += 3, i++) {       // little corals growing in the sand
+  if (!solidAt(c) || !solidAt(c - 1) || !solidAt(c + 1)) continue;
+  stamp(terrain, c * TS + 8, Math.min(H - 2, H - COLS[c] * TS + 20 + (i % 3) * 4),
+    ['fan', 'tube', 'dome', 'branch'][i % 4], ['#ff7f95', '#b18cff', '#ff9a3c', '#5ad0c0'][i % 4], [15, 13, 6, 16][i % 4]);
+}
+const held = {};
+let me, cam, jumpNow = false, last = 0, won = 0, dead = 0, spawn = 30, star = false, foes, shots;
+function resetRun() {                             // back to the last checkpoint
+  me = { x: spawn, y: H - COLS[spawn / TS | 0] * TS, vy: 0, ground: true, face: 1 };
+  foes = [[15,19,140,40],[58,61,140,35],[82,85,106,45]].map(([a, b, y, v]) => ({ x: b * TS, a: a * TS, b: b * TS, y, v: -v }))
+    .concat([[50, 134], [69, 134]].map(([c, y]) => ({ x: c * TS, y, gun: true, wait: 1 })));
+  shots = []; dead = 0; jumpNow = false;
+}
+function startLevel() {
+  scene = 'level'; spawn = 30; star = false; won = 0; cam = 0; last = performance.now(); resetRun();
+  Object.keys(held).forEach(k => delete held[k]);
+}
+const JUMP = ['Space', 'ArrowUp', 'KeyW'];
+const ABILITY = ['KeyS', 'ArrowDown'];            // secret for now: nothing on screen mentions these
+function useAbility() { /* the ability goes here when it is unlocked */ }
+addEventListener('keydown', e => {
+  if (scene !== 'level') return;
+  if (e.code === 'Escape') return showMap();
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+  held[e.code] = true;
+  if (!e.repeat && JUMP.includes(e.code)) jumpNow = true;
+  if (!e.repeat && ABILITY.includes(e.code)) useAbility();
+});
+addEventListener('keyup', e => delete held[e.code]);
+addEventListener('blur', () => Object.keys(held).forEach(k => delete held[k]));
+document.getElementById('game').addEventListener('pointerdown', e => {
+  if (scene !== 'level') return;
+  const r = e.currentTarget.getBoundingClientRect();
+  if ((e.clientX - r.left) / r.width * W < 46 && (e.clientY - r.top) / r.height * H < 24) setTimeout(showMap, 200);
+});
+const topAt = x => { const h = COLS[Math.floor(x / TS)]; return h ? H - h * TS : 999; };
+function update(dt, t) {
+  const dir = (held.ArrowRight || held.KeyD ? 1 : 0) - (held.ArrowLeft || held.KeyA ? 1 : 0);
+  if (dir) me.face = dir;
+  const nx = Math.max(8, Math.min(LEN - 8, me.x + dir * 85 * dt));
+  if (topAt(nx + dir * 7) >= me.y - .5) me.x = nx;          // walls block you
+  if (jumpNow && me.ground) me.vy = -200;
+  const was = me.y, floorY = Math.min(topAt(me.x - 6), topAt(me.x + 6));
+  me.vy += 420 * dt; me.y += me.vy * dt; me.ground = false;
+  if (me.vy >= 0 && was <= floorY + .5 && me.y >= floorY) { me.y = floorY; me.vy = 0; me.ground = true; }
+  const touch = (x, y, rx, ry) => Math.abs(x - me.x) < rx && Math.abs(y - (me.y - 7)) < ry;
+  foes.forEach(f => {
+    if (f.gun) {
+      f.wait -= dt;
+      if (f.wait <= 0 && Math.abs(f.x - me.x) < 220) { shots.push({ x: f.x - 14, y: f.y + 3 }); f.wait = 1.8; }
+    } else { f.x += f.v * dt; if (f.x < f.a || f.x > f.b) { f.v = -f.v; f.x = Math.max(f.a, Math.min(f.b, f.x)); } }
+  });
+  shots.forEach(s => s.x -= 60 * dt);
+  shots = shots.filter(s => s.x > me.x - 240 && topAt(s.x) > s.y);
+  if (CHECK < me.x && me.ground) spawn = CHECK + 8;
+  if (touch(31 * TS, 84, 12, 14)) star = true;
+  if (me.y > H - 12 || URCHINS.some(u => touch(u.x, u.y - 6, 13, 11)) || foes.some(f => touch(f.x, f.y, 16, 13))
+      || shots.some(s => touch(s.x, s.y, 10, 10))) dead = t + .8;
+  if (me.x >= GOAL && me.ground) won = t;
+}
+// enemy art is painted once, facing right: [tail up, tail down]
+const fishArt = [0, 1].map(n => sprite(40, 30, g => {
+  const w = n ? 2 : -2;
+  poly(g, [[13, 15], [3, 7 + w], [7, 15 + w], [3, 23 + w]], '#e2482f');            // tail
+  poly(g, [[15, 9], [20, 2], [27, 8]], '#e2482f');                                  // top fin
+  oval(g, 22, 15, 12, 8, '#ff7a3d'); oval(g, 22, 19, 9, 3, '#ffd9a0'); oval(g, 21, 10, 8, 2, '#ffa066');
+  [17, 22].forEach(x => rect(g, x, 9, 2, 12, '#fff1d8'));                           // stripes
+  poly(g, [[18, 17], [12, 23 - w], [23, 20]], '#e2482f');                           // side fin
+  oval(g, 29, 13, 3, 3, '#fff'); rect(g, 29, 12, 3, 3, INK); rect(g, 30, 12, 1, 1, '#fff');
+  stroke(g, 25, 8, 33, 11, 2, 2, INK); rect(g, 30, 19, 4, 1, INK);                  // brow, frown
+}));
+const pufferArt = [0, 1].map(n => sprite(40, 34, g => {
+  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; stroke(g, 20, 17, 20 + Math.cos(a) * 15, 17 + Math.sin(a) * 14, 4, 1, '#e8a020'); }
+  poly(g, [[10, 17], [2, 11 + n * 2], [2, 23 - n * 2]], '#f28c28');
+  oval(g, 20, 17, 12, 11, '#ffd23f'); oval(g, 20, 23, 9, 4, '#fff3cf'); oval(g, 17, 10, 5, 2, '#ffe88a');
+  [[13, 14], [17, 18], [12, 20]].forEach(([x, y]) => rect(g, x, y, 2, 2, '#e8a020'));
+  oval(g, 26, 13, 4, 4, '#fff'); rect(g, 26, 12, 3, 4, INK); rect(g, 27, 12, 1, 1, '#fff');
+  stroke(g, 21, 7, 31, 10, 2, 2, INK);
+  oval(g, 31, 21, 3, 3, '#ff6f91'); oval(g, 32, 21, 1, 1, INK);                     // bubble-blowing lips
+}));
+function fishFoe(f, t) {
+  const x = Math.round(f.x - cam), y = Math.round(f.y + Math.sin(t * 4 + f.x * .05) * 1.5), right = !f.gun && f.v > 0;
+  const art = (f.gun ? pufferArt : fishArt)[Math.floor(t * 6) % 2];
+  screen.save(); screen.translate(x, y); if (!right) screen.scale(-1, 1);
+  screen.drawImage(art, -20, f.gun ? -17 : -15); screen.restore();
+  if (f.gun && f.wait < .5) bubbleShot(x - 17, y + 4, 3);
+}
+function bubbleShot(x, y, r) { oval(screen, x, y, r + 1, r + 1, INK); oval(screen, x, y, r, r, '#e8fdff'); oval(screen, x, y, r - 2, r - 2, '#5fd4e8'); rect(screen, x - 2, y - 2, 2, 2, '#fff'); }
+function starShape(x, y) {
+  poly(screen, [[x, y - 9], [x + 3, y - 3], [x + 9, y - 2], [x + 4, y + 2], [x + 6, y + 8], [x, y + 5], [x - 6, y + 8], [x - 4, y + 2], [x - 9, y - 2], [x - 3, y - 3]], '#ffe23f');
+  rect(screen, x - 3, y - 1, 2, 3, INK); rect(screen, x + 2, y - 1, 2, 3, INK);
+}
+const rectS = (x, y, w, h, c) => rect(screen, x, y, w, h, c);
+function playLevel(ms) {
+  const dt = Math.min(.033, Math.max(0, (ms - last) / 1000)), t = ms / 1000; last = ms;
+  if (dead) { if (t > dead) resetRun(); }
+  else if (!won) update(dt, t);
+  jumpNow = false;
+  cam = Math.round(Math.max(0, Math.min(LEN - W, me.x - 130)));
+  background(t);                                       // water, light rays, bubbles
+  const far = -(Math.round(cam * .3) % W);
+  screen.drawImage(reefFar, far, -42); screen.drawImage(reefFar, far + W, -42);
+  for (let x = 0; x < W; x += 2) {                     // distant hill that the far reef is rooted in
+    const top = 117 + Math.round(Math.sin((x + cam * .3) * Math.PI / 40) * 2);
+    rect(screen, x, top, 2, H - top, '#3f7fae'); rect(screen, x, top, 2, 2, '#6aa9d8');
+  }
+  screen.drawImage(terrain.canvas, -cam, 0);
+  URCHINS.forEach(u => screen.drawImage(urchinImg, u.x - 18 - cam, u.y - 27));
+  const fx = CHECK - cam;
+  rectS(fx, 120, 2, 28, INK); rectS(fx + 2, 121, 14, 9, spawn > 30 ? '#52d453' : '#ffffff');
+  if (!star) starShape(31 * TS - cam, 84 + Math.round(Math.sin(t * 3) * 2));
+  foes.forEach(f => fishFoe(f, t));
+  shots.forEach(s => bubbleShot(Math.round(s.x - cam), s.y, 5));
+  const ex = LEN - 30 - cam, ey = topAt(LEN - 30);           // finish flag
+  rect(screen, ex, ey - 34, 3, 34, INK); rect(screen, ex + 3, ey - 33, 20, 13, '#52d453');
+  drawCrab(0, !me.ground ? 'wave' : (held.ArrowRight || held.KeyD || held.ArrowLeft || held.KeyA) ? walkPose(t) : dead ? 'shock' : 'awake', me.x - cam, me.y, KS[0]);
+  tile({ x: 6, y: 6, w: 36, h: 14 }, '#ffffff', '#ffffff'); words(screen, 'BACK', 15, 11, 1, INK);
+  if (star) starShape(W - 14, 14);
+  if (me.x < 140) { label('ARROWS OR WASD TO MOVE', 160, 40, 1, '#ffffff'); label('SPACE TO JUMP', 160, 50, 1, '#ffffff'); }
+  if (dead) label('OUCH!', 160, 60, 3, '#ff9aa8');
+  if (won) { label('LEVEL CLEAR!', 160, 50, 3, '#fcea72'); if (t - won > 3) showMap(); }
+}
+
 // ---------- main loop ----------
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function frame(ms) {
+  if (scene === 'level') { playLevel(ms); return requestAnimationFrame(frame); }
   if (scene === 'cutscene') { drawCutscene(Math.max(0, (ms - cs0) / 1000)); return requestAnimationFrame(frame); }
   const t = calm ? 0 : ms / 1000;
+  if (scene === 'map') { drawSlide(t); return requestAnimationFrame(frame); }
   background(t);
 
   weeds.forEach(w => drawWeed(w, t));
