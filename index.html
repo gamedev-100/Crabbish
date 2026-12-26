@@ -871,10 +871,16 @@ addEventListener('keydown', e => {
 GL.J = '00110001000110010110';
 const TS = 16;                                    // one terrain block
 // column heights in blocks (0 = pit), written section by section
-const COLS = ['2222222222','3333','222222','00','2222','3344','00','4433','222222','00','22222222','333','000',
-  '222222222222','33','444','55','000','4444444444'].join('').split('').map(Number);
-const LEN = COLS.length * TS, GOAL = LEN - 40, CHECK = 46 * TS;
-const URCHINS = [24, 39, 63, 66].map(c => ({ x: c * TS + 8, y: H - COLS[c] * TS }));
+const COLS = ['22222222','333','444','555',          // start, stairs
+  '222222','6666',                                   // drop, double-jump wall
+  '2222222','2222222','00','2222',                   // shell, first fish, pit, checkpoint
+  '3344','00','444','22222222',                      // urchin, bubble fish
+  '333','00','333','22222222'].join('').split('').map(Number);   // trap door, finish
+const PLATS = [[29 * TS, 116, 40]];                // one coral platform: x, y, width
+const TRAP = { x: 67 * TS, w: 2 * TS, y: H - 3 * TS };
+let trapAt = 0;                                   // seconds since it was stepped on
+const LEN = COLS.length * TS, GOAL = LEN - 54, CHECK = 43 * TS;
+const URCHINS = [54, 74].map(c => ({ x: c * TS + 8, y: H - COLS[c] * TS }));
 const urchinImg = sprite(36, 30, g => {
   for (let k = -5; k <= 5; k++) {
     const a = k * .34, len = k % 2 ? 11 : 14;
@@ -888,13 +894,6 @@ const terrain = layer(LEN, H);
 const rnd = i => ((Math.sin(i * 127.1) * 43758.5) % 1 + 1) % 1;
 const solidAt = c => !!COLS[c];
 speckles = false;
-for (let c = 1, i = 0; c < COLS.length - 2; c += 3, i++) {       // the intro's coral clumps, rooted behind the sand
-  if (!COLS[c] || [c - 1, c + 1, c + 2].some(n => COLS[n] !== COLS[c]) || URCHINS.some(u => Math.abs(u.x - c * TS - 8) < 24)) continue;
-  const [, back, front] = CLUMPS[i % CLUMPS.length], x = c * TS + 8, y = H - COLS[c] * TS + 5;
-  stamp(terrain, x, y + 2, 'rock', '#7a92c0', 11);
-  stamp(terrain, x - 3, y, back[0], back[1], Math.round(back[2] * .8));
-  stamp(terrain, x + 10, y + 2, front[0], front[1], Math.round(front[2] * .75));
-}
 COLS.forEach((h, c) => {
   const x0 = c * TS;
   if (!h) {                                                      // pit: sandy floor full of sharp coral
@@ -908,40 +907,42 @@ COLS.forEach((h, c) => {
     });
     return;
   }
-  const top = H - h * TS;
-  for (let x = x0; x < x0 + TS; x++) {                           // same colours and dunes as the intro floor
-    const lip = top - Math.round(Math.abs(Math.sin(x * Math.PI / 25)) * 2);
-    rect(terrain, x, lip - 1, 1, 1, INK);
-    rect(terrain, x, lip, 1, H - lip, '#f2c96d');
-    rect(terrain, x, lip, 1, 2, '#ffe6a3');
-  }
-  for (let k = 0; k < h * 3; k++) {
-    const px = x0 + Math.floor(rnd(c * 31 + k) * 13), py = top + 5 + Math.floor(rnd(c * 17 + k * 5) * (h * TS - 8));
-    rect(terrain, px, py, 3, 2, k % 2 ? '#d99a4e' : '#ffe6a3');
-  }
-  if (!solidAt(c - 1)) rect(terrain, x0, top - 2, 1, h * TS + 2, INK);
-  if (!solidAt(c + 1)) rect(terrain, x0 + TS - 1, top - 2, 1, h * TS + 2, INK);
+  const top = H - h * TS, gold = '#f7d373';
+  rect(terrain, x0, top, TS, H - top, '#dfae5c');                  // plain sand, a shade darker than the top
+  for (let k = 0; k < h * 2; k++)                                   // a few chunky specks, like the intro
+    rect(terrain, x0 + Math.floor(rnd(c * 31 + k) * 13), top + 14 + Math.floor(rnd(c * 17 + k * 5) * (h * TS - 16)), 3, 2, k % 2 ? '#c48f45' : '#eec77c');
+  for (let x = 0; x < TS; x++) rect(terrain, x0 + x, top, 1, 6 + Math.max(0, 6 - Math.abs(x - 8)), gold);    // scallops
+    [[-1, x0, 1], [1, x0 + TS - 6, -1]].forEach(([side, x, inward]) => {
+    const low = H - (COLS[c + side] || 0) * TS;                   // how far this side is exposed
+    if (low <= top) return;
+    rect(terrain, x, top, 6, low - top, gold);
+    for (let y = top + 8; y < low - 4; y += 12) oval(terrain, inward > 0 ? x + 6 : x - 1, y, 3, 3, gold);
+    rect(terrain, side < 0 ? x0 : x0 + TS - 2, top, 2, low - top, INK);
+  });
+  rect(terrain, x0, top - 1, TS, 2, INK);
+  if (rnd(c + 70) > .82) { oval(terrain, x0 + 8, top - 3, 4, 3, INK); oval(terrain, x0 + 8, top - 3, 3, 2, '#9aa3a8'); }   // pebble
+});
+PLATS.forEach(([x, y, w]) => {
+  rect(terrain, x - 1, y - 1, w + 2, 9, INK); rect(terrain, x, y, w, 7, '#ff7f95'); rect(terrain, x + 2, y + 1, w - 4, 2, '#ffc2cd');
+  for (let k = 5; k < w - 3; k += 9) { oval(terrain, x + k, y + 9, 3, 3, INK); oval(terrain, x + k, y + 8, 2, 3, '#d9577a'); }
 });
 terrain.globalCompositeOperation = 'source-atop';                 // sand gets darker with depth
 [[158, .08], [166, .1], [174, .12]].forEach(([y, a]) => rect(terrain, 0, y, LEN, H - y, 'rgba(120,60,20,' + a + ')'));
 terrain.globalCompositeOperation = 'source-over';
 for (let c = 0; c < COLS.length; c++) if (COLS[c] && rnd(c + 50) > .5)             // seagrass tufts
   [-4, 0, 4].forEach((d, k) => stroke(terrain, c * TS + 8 + d, H - COLS[c] * TS - 1, c * TS + 8 + d * 1.8, H - COLS[c] * TS - 7 - k % 2 * 4, 2, 1, k % 2 ? '#7cc943' : '#2fae62'));
-for (let c = 2, i = 0; c < COLS.length - 1; c += 3, i++) {       // little corals growing in the sand
-  if (!solidAt(c) || !solidAt(c - 1) || !solidAt(c + 1)) continue;
-  stamp(terrain, c * TS + 8, Math.min(H - 2, H - COLS[c] * TS + 20 + (i % 3) * 4),
-    ['fan', 'tube', 'dome', 'branch'][i % 4], ['#ff7f95', '#b18cff', '#ff9a3c', '#5ad0c0'][i % 4], [15, 13, 6, 16][i % 4]);
-}
+// a few corals on the sand, only where no enemy is
+[[3,'fan','#c66bd6',18],[10,'branch','#ff7f95',18],[19,'tube','#ff9a5c',16]].forEach(([c, kind, col, size]) => stamp(terrain, c * TS + 8, H - COLS[c] * TS + 1, kind, col, size));
 const held = {};
 let me, cam, jumpNow = false, last = 0, won = 0, dead = 0, spawn = 30, star = false, foes, shots;
 function resetRun() {                             // back to the last checkpoint
   me = { x: spawn, y: H - COLS[spawn / TS | 0] * TS, vy: 0, ground: true, face: 1 };
-  foes = [[15,19,140,40],[58,61,140,35],[82,85,106,45]].map(([a, b, y, v]) => ({ x: b * TS, a: a * TS, b: b * TS, y, v: -v }))
-    .concat([[50, 134], [69, 134]].map(([c, y]) => ({ x: c * TS, y, gun: true, wait: 1 })));
-  shots = []; dead = 0; jumpNow = false;
+  foes = [[27.75, 39, 141, 34]].map(([a, b, y, v]) => ({ x: b * TS, a: a * TS, b: b * TS, y, v: -v }))
+    .concat([{ x: 61 * TS, y: 134, gun: true, wait: 1 }]);
+  shots = []; dead = 0; jumpNow = false; trapAt = 0; me.jumps = 0;
 }
 function startLevel() {
-  scene = 'level'; spawn = 30; star = false; won = 0; cam = 0; last = performance.now(); resetRun();
+  scene = 'level'; spawn = 30; star = [false]; won = 0; cam = 0; last = performance.now(); resetRun();
   Object.keys(held).forEach(k => delete held[k]);
 }
 const JUMP = ['Space', 'ArrowUp', 'KeyW'];
@@ -962,29 +963,32 @@ document.getElementById('game').addEventListener('pointerdown', e => {
   const r = e.currentTarget.getBoundingClientRect();
   if ((e.clientX - r.left) / r.width * W < 46 && (e.clientY - r.top) / r.height * H < 24) setTimeout(showMap, 200);
 });
-const topAt = x => { const h = COLS[Math.floor(x / TS)]; return h ? H - h * TS : 999; };
+const topAt = x => { if (trapAt < .3 && x >= TRAP.x && x < TRAP.x + TRAP.w) return TRAP.y; const h = COLS[Math.floor(x / TS)]; return h ? H - h * TS : 999; };
 function update(dt, t) {
   const dir = (held.ArrowRight || held.KeyD ? 1 : 0) - (held.ArrowLeft || held.KeyA ? 1 : 0);
   if (dir) me.face = dir;
   const nx = Math.max(8, Math.min(LEN - 8, me.x + dir * 85 * dt));
-  if (topAt(nx + dir * 7) >= me.y - .5) me.x = nx;          // walls block you
-  if (jumpNow && me.ground) me.vy = -200;
-  const was = me.y, floorY = Math.min(topAt(me.x - 6), topAt(me.x + 6));
+  if (topAt(nx + dir * 5) >= me.y - .5) me.x = nx;          // walls block you
+  if (me.ground) me.jumps = 0; else if (!me.jumps) me.jumps = 1;
+  if (jumpNow && me.jumps < 2) { me.vy = me.jumps ? -180 : -200; me.jumps++; me.ground = false; }
+  if (trapAt || (me.ground && me.x > TRAP.x && me.x < TRAP.x + TRAP.w)) trapAt += dt;
+  const was = me.y, floorY = Math.min(topAt(me.x - 4), topAt(me.x + 4));
   me.vy += 420 * dt; me.y += me.vy * dt; me.ground = false;
   if (me.vy >= 0 && was <= floorY + .5 && me.y >= floorY) { me.y = floorY; me.vy = 0; me.ground = true; }
-  const touch = (x, y, rx, ry) => Math.abs(x - me.x) < rx && Math.abs(y - (me.y - 7)) < ry;
+  PLATS.forEach(([x, y, w]) => { if (me.vy >= 0 && was <= y + .5 && me.y >= y && me.x > x - 4 && me.x < x + w + 4) { me.y = y; me.vy = 0; me.ground = true; } });
+  const touch = (x, y, rx, ry) => Math.abs(x - me.x) < rx && Math.abs(y - (me.y - 5)) < ry;
   foes.forEach(f => {
     if (f.gun) {
       f.wait -= dt;
-      if (f.wait <= 0 && Math.abs(f.x - me.x) < 220) { shots.push({ x: f.x - 14, y: f.y + 3 }); f.wait = 1.8; }
+      if (f.wait <= 0 && Math.abs(f.x - me.x) < 230) { shots.push({ x: f.x - 13, y: f.y + 3 }); f.wait = 2; }
     } else { f.x += f.v * dt; if (f.x < f.a || f.x > f.b) { f.v = -f.v; f.x = Math.max(f.a, Math.min(f.b, f.x)); } }
   });
-  shots.forEach(s => s.x -= 60 * dt);
+  shots.forEach(s => s.x -= 50 * dt);
   shots = shots.filter(s => s.x > me.x - 240 && topAt(s.x) > s.y);
-  if (CHECK < me.x && me.ground) spawn = CHECK + 8;
-  if (touch(31 * TS, 84, 12, 14)) star = true;
-  if (me.y > H - 12 || URCHINS.some(u => touch(u.x, u.y - 6, 13, 11)) || foes.some(f => touch(f.x, f.y, 16, 13))
-      || shots.some(s => touch(s.x, s.y, 10, 10))) dead = t + .8;
+  if (CHECK < me.x && me.ground) spawn = Math.max(spawn, CHECK + 8);
+  SHELLS.forEach(([x, y], i) => { if (touch(x, y, 11, 11)) star[i] = true; });
+  if (me.y > H - 12 || URCHINS.some(u => touch(u.x, u.y - 5, 9, 8)) || foes.some(f => touch(f.x, f.y, 11, 9))
+      || shots.some(s => touch(s.x, s.y, 7, 7))) dead = t + .8;
   if (me.x >= GOAL && me.ground) won = t;
 }
 // enemy art is painted once, facing right: [tail up, tail down]
@@ -1008,46 +1012,109 @@ const pufferArt = [0, 1].map(n => sprite(40, 34, g => {
   oval(g, 31, 21, 3, 3, '#ff6f91'); oval(g, 32, 21, 1, 1, INK);                     // bubble-blowing lips
 }));
 function fishFoe(f, t) {
-  const x = Math.round(f.x - cam), y = Math.round(f.y + Math.sin(t * 4 + f.x * .05) * 1.5), right = !f.gun && f.v > 0;
+  const x = Math.round(f.x - cam), y = Math.round(f.y + (f.gun ? 0 : Math.sin(t * 4 + f.x * .05) * 1.5)), right = !f.gun && f.v > 0;
   const art = (f.gun ? pufferArt : fishArt)[Math.floor(t * 6) % 2];
   screen.save(); screen.translate(x, y); if (!right) screen.scale(-1, 1);
-  screen.drawImage(art, -20, f.gun ? -17 : -15); screen.restore();
-  if (f.gun && f.wait < .5) bubbleShot(x - 17, y + 4, 3);
+  screen.drawImage(art, -15, f.gun ? -13 : -11, 30, f.gun ? 26 : 22);   // smaller
+  screen.restore();
+  if (f.gun && f.wait < .5) bubbleShot(x - 13, y + 3, 2);
 }
 function bubbleShot(x, y, r) { oval(screen, x, y, r + 1, r + 1, INK); oval(screen, x, y, r, r, '#e8fdff'); oval(screen, x, y, r - 2, r - 2, '#5fd4e8'); rect(screen, x - 2, y - 2, 2, 2, '#fff'); }
-function starShape(x, y) {
-  poly(screen, [[x, y - 9], [x + 3, y - 3], [x + 9, y - 2], [x + 4, y + 2], [x + 6, y + 8], [x, y + 5], [x - 6, y + 8], [x - 4, y + 2], [x - 9, y - 2], [x - 3, y - 3]], '#ffe23f');
-  rect(screen, x - 3, y - 1, 2, 3, INK); rect(screen, x + 2, y - 1, 2, 3, INK);
+const SHELLS = [[30 * TS + 4, 98]];
+function shell(x, y, got = true) {                   // scallop sea shell
+  const c = got ? ['#ff9fb8', '#ffe1d6', '#d9627f'] : ['#8a93a3', '#a9b1be', '#6b7382'];
+  poly(screen, [[x - 8, y - 2], [x - 5, y - 7], [x, y - 8], [x + 5, y - 7], [x + 8, y - 2], [x + 3, y + 5], [x - 3, y + 5]], INK);
+  poly(screen, [[x - 7, y - 2], [x - 4, y - 6], [x, y - 7], [x + 4, y - 6], [x + 7, y - 2], [x + 2, y + 4], [x - 2, y + 4]], c[0]);
+  [-4, 0, 4].forEach(d => stroke(screen, x + d, y - 5, x + d * .3, y + 3, 1, 1, c[1]));
+  rect(screen, x - 4, y + 4, 8, 3, INK); rect(screen, x - 3, y + 4, 6, 2, c[2]);
 }
 const rectS = (x, y, w, h, c) => rect(screen, x, y, w, h, c);
+// tutorial hints, shown while the crab is inside each stretch of the level
+const HINTS = [[0, 110, 'ARROWS OR WASD TO MOVE', 'SPACE TWICE TO DOUBLE JUMP'], [LEN - 130, LEN, 'FOLLOW THE WHALE!']];
+// white arrows with black edges that point at things: from x, to x, words, what to point at
+const POINTERS = [
+  [290, 370, 'DOUBLE JUMP!', () => [23 * TS + 6, H - 6 * TS - 4]],
+  [420, 500, 'TRY TO COLLECT THESE!', () => [SHELLS[0][0], SHELLS[0][1] - 10]],
+  [510, 640, 'ENEMY! JUMP OVER IT!', () => [foes[0].x, foes[0].y - 12]],
+  [800, 870, 'SPIKY URCHIN! DO NOT TOUCH!', () => [URCHINS[0].x, URCHINS[0].y - 20]],
+  [880, 990, 'ENEMY! WEAVE THROUGH THE BUBBLES!', () => [foes[1].x, foes[1].y - 15]],
+  [1000, 1100, 'TRAP DOOR! JUMP ACROSS!', () => [TRAP.x + TRAP.w / 2, TRAP.y - 3]]
+];
+function arrow(str, x, y, t) {                      // tip of the arrow is at (x, y)
+  y += Math.round(Math.sin(t * 7) * 2) - 2;
+  poly(screen, [[x - 6, y - 23], [x + 6, y - 23], [x + 6, y - 12], [x + 13, y - 12], [x, y + 2], [x - 13, y - 12], [x - 6, y - 12]], INK);
+  poly(screen, [[x - 4, y - 21], [x + 4, y - 21], [x + 4, y - 10], [x + 8, y - 10], [x, y - 2], [x - 8, y - 10], [x - 4, y - 10]], '#ffffff');
+  const half = str.length * 3.75;
+  label(str, Math.max(half + 4, Math.min(W - half - 4, x)), y - 35, 1.5, '#ffffff');
+}
+const VIEW = .875;                                    // zoomed out, so everything is small like Dadish
+// waving checkpoint flag on a pole: red until you touch it, then green
+let flagUp = 0;
+function flag(x, y, up, t) {          // up: 0 = low and gray, 1 = raised and green
+  oval(screen, x + 1, y - 1, 6, 2, INK);
+  rect(screen, x - 1, y - 30, 4, 30, INK); rect(screen, x, y - 30, 2, 29, '#d9dee8');
+  for (let i = 0; i < 17; i++) {
+    const wave = Math.round(Math.sin(t * 6 - i * .45) * 2 * up * i / 16), h = Math.round(13 - i * .65), top = y - 13 - Math.round(15 * up) + wave + Math.round((13 - h) / 2);
+    rect(screen, x + 3 + i, top - 1, 1, h + 2, INK);
+    if (i < 16) { rect(screen, x + 3 + i, top, 1, h, up ? '#46d160' : '#9aa3ad'); rect(screen, x + 3 + i, top, 1, 2, up ? '#a4f7ae' : '#c5ccd6'); }
+  }
+  oval(screen, x + 1, y - 32, 3, 3, INK); oval(screen, x + 1, y - 32, 2, 2, '#ffd23f');
+}
+const tailImg = sprite(56, 48, g => {                // the whale's tail, sticking up out of the sand
+  poly(g, [[22, 47], [25, 28], [25, 18], [31, 18], [31, 28], [36, 47]], '#5f86d6');
+  poly(g, [[28, 22], [16, 19], [6, 12], [2, 3], [13, 5], [23, 10], [28, 16], [33, 10], [43, 5], [54, 3], [50, 12], [40, 19]], '#5f86d6');
+  rect(g, 26, 24, 2, 22, '#8fb0f0'); rect(g, 9, 9, 8, 2, '#8fb0f0'); rect(g, 40, 9, 8, 2, '#8fb0f0');
+});
 function playLevel(ms) {
   const dt = Math.min(.033, Math.max(0, (ms - last) / 1000)), t = ms / 1000; last = ms;
   if (dead) { if (t > dead) resetRun(); }
   else if (!won) update(dt, t);
   jumpNow = false;
-  cam = Math.round(Math.max(0, Math.min(LEN - W, me.x - 130)));
-  background(t);                                       // water, light rays, bubbles
-  const far = -(Math.round(cam * .3) % W);
+  const vw = W / VIEW;
+  cam = 2 * Math.round(Math.max(0, Math.min(LEN - vw, Math.round(me.x) - 146)) / 2);   // whole screen pixels, so no shimmer
+  background(t);
+  const far = -(Math.round(cam * .25) % W);
   screen.drawImage(reefFar, far, -42); screen.drawImage(reefFar, far + W, -42);
-  for (let x = 0; x < W; x += 2) {                     // distant hill that the far reef is rooted in
-    const top = 117 + Math.round(Math.sin((x + cam * .3) * Math.PI / 40) * 2);
+  for (let x = 0; x < W; x += 2) {
+    const top = 117 + Math.round(Math.sin((x + cam * .25) * Math.PI / 40) * 2);
     rect(screen, x, top, 2, H - top, '#3f7fae'); rect(screen, x, top, 2, 2, '#6aa9d8');
   }
+  screen.save(); screen.scale(VIEW, VIEW); screen.translate(0, Math.round(H / VIEW - H));
   screen.drawImage(terrain.canvas, -cam, 0);
-  URCHINS.forEach(u => screen.drawImage(urchinImg, u.x - 18 - cam, u.y - 27));
+  const swing = Math.min(1, Math.max(0, (trapAt - .3) / .15)) * 1.45;
+  [[TRAP.x, 1], [TRAP.x + TRAP.w, -1]].forEach(([hx, d]) => {
+    const ex = hx - cam + d * Math.cos(swing) * 15, ey = TRAP.y + 2 + Math.sin(swing) * 15;
+    stroke(screen, hx - cam, TRAP.y + 2, ex, ey, 6, 6, INK); stroke(screen, hx - cam, TRAP.y + 2, ex, ey, 4, 4, '#a5652f');
+    rect(screen, hx - cam - 1, TRAP.y + 1, 2, 2, '#ffe27a');
+  });
+  URCHINS.forEach(u => screen.drawImage(urchinImg, u.x - 13 - cam, u.y - 19, 25, 21));
   const fx = CHECK - cam;
-  rectS(fx, 120, 2, 28, INK); rectS(fx + 2, 121, 14, 9, spawn > 30 ? '#52d453' : '#ffffff');
-  if (!star) starShape(31 * TS - cam, 84 + Math.round(Math.sin(t * 3) * 2));
+  flagUp = spawn > 30 ? Math.min(1, flagUp + dt * 1.8) : 0;
+  flag(fx, 148, flagUp, t);
+  SHELLS.forEach(([x, y], i) => { if (!star[i]) shell(x - cam, y + Math.round(Math.sin(t * 3 + i) * 2)); });
   foes.forEach(f => fishFoe(f, t));
-  shots.forEach(s => bubbleShot(Math.round(s.x - cam), s.y, 5));
-  const ex = LEN - 30 - cam, ey = topAt(LEN - 30);           // finish flag
-  rect(screen, ex, ey - 34, 3, 34, INK); rect(screen, ex + 3, ey - 33, 20, 13, '#52d453');
-  drawCrab(0, !me.ground ? 'wave' : (held.ArrowRight || held.KeyD || held.ArrowLeft || held.KeyA) ? walkPose(t) : dead ? 'shock' : 'awake', me.x - cam, me.y, KS[0]);
+  shots.forEach(s => bubbleShot(Math.round(s.x - cam), s.y, 4));
+  const ex = LEN - 28 - cam, ey = topAt(LEN - 28);
+  screen.drawImage(printImg, LEN - 62 - cam, ey + 3);   // the whale's tail print in the sand
+  const moving = held.ArrowRight || held.KeyD || held.ArrowLeft || held.KeyA;
+  drawCrab(0, !me.ground ? 'wave' : moving ? walkPose(t) : dead ? 'shock' : 'awake', Math.round(me.x) - cam, Math.round(me.y), .42);
+  screen.restore();
   tile({ x: 6, y: 6, w: 36, h: 14 }, '#ffffff', '#ffffff'); words(screen, 'BACK', 15, 11, 1, INK);
-  if (star) starShape(W - 14, 14);
-  if (me.x < 140) { label('ARROWS OR WASD TO MOVE', 160, 40, 1, '#ffffff'); label('SPACE TO JUMP', 160, 50, 1, '#ffffff'); }
-  if (dead) label('OUCH!', 160, 60, 3, '#ff9aa8');
-  if (won) { label('LEVEL CLEAR!', 160, 50, 3, '#fcea72'); if (t - won > 3) showMap(); }
+  SHELLS.forEach((p, i) => shell(W - 16, 14, star[i]));
+  const hint = HINTS.find(([a, b]) => me.x >= a && me.x < b);
+  if (hint && !won) hint.slice(2).forEach((line, i) => label(line, 160, 30 + i * 14, 2, '#ffffff'));
+  const point = POINTERS.find(([a, b]) => me.x >= a && me.x < b);
+  if (point && !won && !dead) {
+    const [wx, wy] = point[3](), sx = (wx - cam) * VIEW, sy = (wy + 26) * VIEW;
+    arrow(point[2], Math.round(sx), Math.round(sy), t);
+  }
+  if (dead) label('OUCH!', 160, 70, 3, '#ff9aa8');
+  if (won) {
+    label('LEVEL CLEAR!', 160, 30, 3, '#fcea72');
+    bubble("THIS IS WHERE THEY MUST'VE GONE!", (me.x - cam) * VIEW, (me.y + 26) * VIEW - 28, (me.x - cam) * VIEW, 1.5);
+    label(star[0] ? 'SHELL COLLECTED!' : 'SHELL MISSED', 160, 56, 2, '#ffffff');
+    if (t - won > 4.5) showMap();
+  }
 }
 
 // ---------- main loop ----------
